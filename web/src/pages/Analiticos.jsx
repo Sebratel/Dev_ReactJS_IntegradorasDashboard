@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   useAnaliticoAtendimento, useAnaliticoCx, useAnaliticoCxCruzado, useAnaliticoDisparos,
-  useAnaliticoHsm, useAnaliticoHsmFalhas, useAnaliticosFiltros,
+  useAnaliticoHsm, useAnaliticoHsmFalhas, useAnaliticosFiltros, useAnaliticoTags,
 } from '../api';
 import { CORES, ComboChart } from '../components/charts';
 import { useAlturaNoCromo } from '../components/cromo';
@@ -387,6 +387,218 @@ function leiturasDoAtendimento(d, k) {
       texto: `${int(i.reincidentes)} contatos são reincidentes ou rechamadas (${pct(i.reincidentes / total, 1)} do período) — problema que não fechou na primeira interação.`,
     },
   ];
+}
+
+// ---------------------------------------------------------------------- TAGS
+
+/** Onde a tag é contada na aba Atendimento (`usoNaTela` no servidor). */
+const ROTULO_USO = {
+  motivo: 'Motivo do contato',
+  controle: 'Controle (fora)',
+  bot: 'Bot (fora)',
+  marketing: 'Marketing',
+  cx: 'CX',
+};
+const ROTULO_FAMILIA = {
+  isa: 'ISA', humano: 'Transbordo', menu: 'Menu/atendente', marketing: 'Marketing', cx: 'CX', bot: 'Bot',
+};
+const foraDosCartoes = (t) => t.uso === 'controle' || t.uso === 'bot';
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** `AAAA-MM-DD` -> `DD/MM/AAAA` sem passar por Date: `new Date('2026-11-27')` é meia-noite UTC e vira 26/11 aqui. */
+const dataCurta = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—');
+const pctPequeno = (v) => (!v ? '—' : v < 0.001 ? '<0,1%' : pct(v, 1));
+
+/**
+ * Toda tag do período, sem regra de exclusão.
+ *
+ * A aba Atendimento reparte as tags em cartões e descarta as de controle e as de
+ * bot — de propósito, porque `ISA_GERAL_ENCERRAMENTO` afogaria o motivo do
+ * contato. O efeito colateral apareceu em 03/12/2026: `ISA_IA_COMERCIAL`, nova e
+ * com sete atendimentos, não aparecia em lugar nenhum, e a pergunta "por que não
+ * acho essa tag?" não tinha resposta na tela. Aqui cada tag tem uma linha, e a
+ * coluna "Contada em" responde onde ela entra na outra aba.
+ *
+ * Mesmos filtros da aba Atendimento, para o total e o "sem tag" baterem.
+ */
+export function AnaliticoTags() {
+  const padrao = usePeriodoPadrao();
+  const { valores, definir, definirVarios, limpar, lista, temFiltro } = useFiltros({ de: padrao.de, ate: padrao.ate });
+  const periodo = { de: valores.de, ate: valores.ate };
+  const filtros = {
+    ...periodo,
+    status: lista('status'),
+    canal: lista('canal'),
+    ativoReceptivo: lista('ativoReceptivo'),
+  };
+
+  const opcoes = useAnaliticosFiltros(periodo);
+  const consulta = useAnaliticoTags(filtros);
+  const d = consulta.data;
+
+  // filtros locais da tabela: recortam as linhas, não a consulta
+  const [busca, setBusca] = useState('');
+  const [uso, setUso] = useState('');
+  const [familia, setFamilia] = useState('');
+  const [comSemUso, setComSemUso] = useState(false);
+
+  const refKpis = useRef(null);
+  useAlturaNoCromo(refKpis, '--h-kpis');
+
+  const usadas = d?.tags || [];
+  const todas = comSemUso ? [...usadas, ...(d?.semUso || [])] : usadas;
+  const termo = semAcento(busca.trim());
+  const linhas = todas.filter((t) => (!uso || t.uso === uso)
+    && (!familia || t.familia === familia)
+    && (!termo || semAcento(t.chave).includes(termo) || semAcento(t.label).includes(termo)));
+
+  const fora = usadas.filter(foraDosCartoes);
+  const novas = usadas.filter((t) => t.nova);
+  const catalogo = d?.catalogo;
+  const temFiltroLocal = busca || uso || familia || comSemUso;
+
+  return (
+    <div className="page rola">
+      <div className="filtros">
+        <span className="rotulo">Filtros</span>
+        <FiltroPeriodo de={valores.de} ate={valores.ate} onChange={(de, ate) => { definirVarios({ de, ate }); }} />
+        <Filtro nome="Status" opcoes={opcoes.data?.status || []} marcados={lista('status')} onChange={(v) => definir('status', v)} />
+        <Filtro nome="Canal" opcoes={opcoes.data?.canal || []} marcados={lista('canal')} onChange={(v) => definir('canal', v)} />
+        <Filtro nome="Ativo/Receptivo" opcoes={opcoes.data?.ativoReceptivo || []} marcados={lista('ativoReceptivo')} onChange={(v) => definir('ativoReceptivo', v)} />
+        {temFiltro && <button type="button" className="limpar" onClick={limpar}>Limpar filtros</button>}
+      </div>
+
+      <FaixaKpis
+        refFaixa={refKpis}
+        itens={[
+          {
+            label: 'Tags no período',
+            value: int(usadas.length),
+            desc: catalogo?.disponivel ? `${int(novas.length)} cadastradas desde ${dataCurta(d?.novaDesde)}` : 'Tags distintas usadas',
+          },
+          {
+            label: 'Atendimentos com tag',
+            value: int(d?.comTag ?? 0),
+            desc: d?.total ? `${pct(d.comTag / d.total, 1)} de ${int(d.total)}` : '—',
+          },
+          {
+            label: 'Sem tag',
+            value: int(d?.semTag?.n ?? 0),
+            desc: d?.semTag ? `${int(d.semTag.notificacao)} notificação · ${int(d.semTag.humano)} humano` : '—',
+            title: 'Disparos (Notificação) nunca recebem tag; atendimentos que vão direto para um atendente quase nunca recebem.',
+          },
+          {
+            label: 'Fora dos cartões',
+            value: int(fora.length),
+            desc: 'Controle e bot: só aparecem aqui',
+            title: 'Tags que a aba Atendimento descarta de propósito — encerramento, início de fluxo, erro, reboot. Só aparecem nesta aba e dentro da Jornada.',
+          },
+          {
+            label: 'Cadastradas sem uso',
+            value: catalogo?.disponivel ? int(d?.semUso?.length ?? 0) : '—',
+            desc: catalogo?.disponivel ? 'No MatrixGO, sem atendimento no período' : 'Cadastro indisponível',
+          },
+        ]}
+      />
+
+      <Aviso tom="neutro">
+        Toda tag que aparece nos atendimentos do período, sem regra de exclusão. <b>Contada em</b> diz
+        onde ela entra na aba Atendimento: as de <b>controle</b> e de <b>bot</b> não entram em nenhum
+        cartão de lá. A base traz toda tag usada; o cadastro do MatrixGO acrescenta a data de cadastro
+        e as tags que ninguém usou.
+      </Aviso>
+      {catalogo && !catalogo.disponivel && (
+        <Aviso>
+          Cadastro de tags do MatrixGO indisponível ({catalogo.erro}). As contagens vêm da base e estão
+          completas; faltam só a data de cadastro e as tags sem uso.
+        </Aviso>
+      )}
+
+      <Card
+        titulo="Todas as tags"
+        sub="Atendimentos com a tag, uma vez cada, por tipo · clique no cabeçalho para ordenar · o CSV leva as linhas filtradas"
+        consulta={consulta}
+        vazio={!usadas.length && !d?.semUso?.length}
+      >
+        <div className="an-filtros-card">
+          <input type="text" placeholder="Buscar tag…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <select value={uso} onChange={(e) => setUso(e.target.value)}>
+            <option value="">Contada em: todas</option>
+            {Object.entries(ROTULO_USO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <select value={familia} onChange={(e) => setFamilia(e.target.value)}>
+            <option value="">Grupo: todos</option>
+            {Object.entries(ROTULO_FAMILIA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <label
+            className={`an-check${catalogo?.disponivel ? '' : ' desligado'}`}
+            title={catalogo?.disponivel ? undefined : 'Precisa do cadastro de tags do MatrixGO, que não respondeu'}
+          >
+            <input
+              type="checkbox"
+              checked={comSemUso}
+              disabled={!catalogo?.disponivel}
+              onChange={(e) => setComSemUso(e.target.checked)}
+            />
+            Incluir cadastradas sem uso ({int(d?.semUso?.length ?? 0)})
+          </label>
+          {temFiltroLocal && (
+            <button
+              type="button"
+              className="an-mais"
+              onClick={() => { setBusca(''); setUso(''); setFamilia(''); setComSemUso(false); }}
+            >
+              limpar
+            </button>
+          )}
+          <span className="an-conta">{int(linhas.length)} tag(s)</span>
+        </div>
+
+        <div className="an-tabela-wrap alta">
+          {!linhas.length ? <Vazio texto="Nenhuma tag para estes filtros" /> : (
+            <Tabela
+              nomeExport="Tags"
+              dados={linhas.map((t) => ({ ...t, __key: `${t.semUso ? 'cad' : 'uso'}-${t.chave}` }))}
+              ordemInicial={{ key: 'n', dir: 'desc' }}
+              colunas={[
+                {
+                  key: 'chave',
+                  titulo: 'Tag',
+                  align: 'left',
+                  fmt: (v, t) => (
+                    <span className="an-tag-nome" title={`${v}${t.cod ? ` · código ${t.cod} no MatrixGO` : ''}`}>
+                      <span className="an-corta">{v}</span>
+                      {t.nova && <span className="an-nova">nova</span>}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'uso',
+                  titulo: 'Contada em',
+                  align: 'left',
+                  fmt: (v) => ROTULO_USO[v] || v,
+                  corFundo: (t) => (foraDosCartoes(t) ? CORES.fundoNeutro : null),
+                },
+                { key: 'familia', titulo: 'Grupo', align: 'left', fmt: (v) => ROTULO_FAMILIA[v] || v },
+                colBarra('n', 'Atend.'),
+                { key: 'pct', titulo: '% do total', fmt: pctPequeno },
+                { key: 'automatico', titulo: 'Automático', fmt: int },
+                { key: 'misto', titulo: 'Misto', fmt: int },
+                { key: 'humano', titulo: 'Humano', fmt: int },
+                { key: 'notificacao', titulo: 'Notificação', fmt: int },
+                {
+                  key: 'junto',
+                  titulo: 'Anda junto com',
+                  align: 'left',
+                  fmt: (v) => <span className="an-corta largo" title={v}>{v}</span>,
+                },
+                { key: 'cadastro', titulo: 'Cadastro', align: 'center', fmt: dataCurta },
+              ]}
+            />
+          )}
+        </div>
+      </Card>
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------- HSM
