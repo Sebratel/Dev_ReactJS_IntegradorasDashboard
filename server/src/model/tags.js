@@ -31,10 +31,20 @@ export function separarTags(bruto) {
 
 const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-/** Tag posta pelo próprio bot (início de fluxo, IA), não pelo cliente. */
+/**
+ * Tag posta pelo próprio bot (início de fluxo, motor de IA), não pelo cliente.
+ *
+ * Até 03/12/2026 a regra também descartava QUALQUER tag com `_ia_` no meio, pensada
+ * para `comercial_IA_inicio` e `morpheus_ia_*`. Ela engoliu `ISA_IA_COMERCIAL`,
+ * cadastrada no MatrixGO em 27/11/2026: é a entrada no fluxo comercial da ISA, um
+ * ASSUNTO como `ISA_SUPORTE_TÉCNICO`, e sumia da tela inteira. Agora sai só o que é
+ * marcador de bot de fato: motor (`morpheus`), início de fluxo (`_inicio`,
+ * `_start`) e o agente de IA que atendeu (`agente_IA_*`). As tags de desfecho da IA
+ * antiga (`*_IA_resolvido`, `*_IA_inatividade`) caem em `ehTagDeControle`.
+ */
 export const ehTagDeBot = (t) => {
   const s = semAcento(t);
-  return s.includes('morpheus') || s.includes('_ia_') || s.includes('_inicio') || s.includes('_start');
+  return s.includes('morpheus') || s.includes('_inicio') || s.includes('_start') || s.startsWith('agente_ia_');
 };
 
 export const ehTagIsa = (t) => semAcento(t).startsWith('isa_');
@@ -59,7 +69,11 @@ export const ehTagHumano = (t) => semAcento(t).startsWith('atendimento_humano');
  */
 export const ehTagMarketing = (t) => {
   const s = semAcento(t);
-  return s.startsWith('marketing') || s.includes('melhorplano') || s.includes('melhor_plano');
+  return s.startsWith('marketing') || s.includes('melhorplano') || s.includes('melhor_plano')
+    // 3. desde out/2026 cada anúncio do Meta ganha tag própria, com o id do anúncio
+    //    na frente: `120249117174410047_ Alcance_Meta _CACHOEIRINHA`. Sem esta
+    //    linha elas caíam no "Motivo do contato" como se fossem assunto.
+    || /^\d{10,}\s*_/.test(s);
 };
 
 /** Resposta da pesquisa de satisfação pós-instalação. */
@@ -75,10 +89,19 @@ export const ehTagCxNok = (t) => semAcento(t) === 'cs_cx_72hrs_nok';
  * Somá-las ao motivo do contato afogaria o motivo: `ISA_GERAL_ENCERRAMENTO` é a
  * tag mais frequente da base (38.945 em 30 dias) e aparece em quase todo
  * atendimento resolvido pela ISA — como "motivo" ela não informa nada.
+ *
+ * Três padrões entraram em 03/12/2026, todos medidos na base:
+ *  - `protocolo_..._aberto`: `ISA_PROTOCOLO_ELLEVEN_ABERTO` nasceu em 30/11/2026,
+ *    anda junto de 2ª via/desbloqueio + `ISA_GERAL_ENCERRAMENTO` (é o bot
+ *    registrando o protocolo, como `ISA_ABERTURA_PROTOCOLO_ELLEVEN`) e virou o 2º
+ *    maior "motivo" da semana, com 3.820 atendimentos;
+ *  - `inatividade`: desfecho, não assunto (`encerrado_inatividade_agendamento`,
+ *    `comercial_IA_inatividade`, "Encerrado por inatividade");
+ *  - `resolvid`: desfecho da IA antiga (`suporte_IA_resolvido`).
  */
 export const ehTagDeControle = (t) => {
   const s = semAcento(t);
-  return /encerramento|_inicio|inicio_|abertura_protocolo|reboot|realizad|^isa_geral_|_erro|erro_/.test(s);
+  return /encerramento|_inicio|inicio_|abertura_protocolo|protocolo\w*_aberto|reboot|realizad|inatividade|resolvid|^isa_geral_|_erro|erro_/.test(s);
 };
 
 /**
@@ -100,8 +123,23 @@ export const ehTagDeControle = (t) => {
  * quem foi para um atendente). Fora ficam só as de controle, as de bot, as
  * campanhas e as respostas de pesquisa.
  */
-export const ehTagDeAssunto = (t) => !ehTagDeBot(t) && !ehTagDeControle(t)
-  && !ehTagMarketing(t) && !ehTagCx(t);
+export const ehTagDeAssunto = (t) => usoNaTela(t) === 'motivo';
+
+/**
+ * Onde a tag é contada na aba Atendimento — a coluna "Contada em" da aba Tags.
+ *
+ * A ordem segue o cartão que a mostra: marketing e CX têm cartão próprio mesmo
+ * quando a tag também parece controle (`CX_D30_ENCERRAMENTO` sai na aba de CX);
+ * bot e controle não aparecem em lista nenhuma, só dentro da Jornada. É por isso
+ * que a aba Tags existe: sem ela, uma tag classificada como controle some da tela.
+ */
+export function usoNaTela(t) {
+  if (ehTagMarketing(t)) return 'marketing';
+  if (ehTagCx(t)) return 'cx';
+  if (ehTagDeBot(t)) return 'bot';
+  if (ehTagDeControle(t)) return 'controle';
+  return 'motivo';
+}
 
 /**
  * Nomes legíveis para as tags de assunto mais comuns.
@@ -124,6 +162,7 @@ export function motivoLegivel(t) {
     ISA_SEM_EQUIPAMENTOS_AUTOISP: 'Sem equipamento no AutoISP',
     ISA_CLIENTE_CORPORATIVO_DOIS_CONTRATOS_EM_MASSIVA: 'Corporativo com 2 contratos em massiva',
     ISA_VENDAS_RECEPTIVAS: 'Vendas receptivas',
+    ISA_IA_COMERCIAL: 'Comercial (IA)',
     ISA_CONSULTA_VIABILIDADE_POSITIVA: 'Consulta de viabilidade (positiva)',
     CLIENTE_EM_MASSIVA: 'Cliente em massiva',
   };
@@ -157,7 +196,9 @@ export function familiaDaTag(t) {
   if (ehTagHumano(t)) return 'humano';
   if (ehTagMarketing(t)) return 'marketing';
   if (ehTagCx(t)) return 'cx';
-  if (ehTagDeBot(t)) return 'bot';
+  // a família é só a cor: as tags da IA antiga (`suporte_IA_humano`) continuam
+  // pintadas de bot, embora `ehTagDeBot` tenha deixado de descartá-las
+  if (ehTagDeBot(t) || /(^|_)ia_/.test(semAcento(t))) return 'bot';
   return 'menu';
 }
 

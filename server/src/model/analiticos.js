@@ -1,8 +1,9 @@
 import { query } from '../db/maria.js';
+import { catalogoTags } from '../integrations/matrixApi.js';
 import {
   CATEGORIAS_ISA, chavesDeTelefone, combinacaoAtendeIsa, combinacaoEhEncerramentoIsa,
   ehTagCxNok, ehTagCxOk, ehTagCx, ehTagDeAssunto, ehTagMarketing, familiaDaTag,
-  motivoLegivel, normalizarRecorrencia, separarTags, soDigitos, tagAmigavel,
+  motivoLegivel, normalizarRecorrencia, separarTags, soDigitos, tagAmigavel, usoNaTela,
 } from './tags.js';
 
 /**
@@ -64,13 +65,18 @@ const rotuloDia = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 
 // --------------------------------------------------------------- ATENDIMENTO
 
-export async function atendimento(filtros) {
+/** O recorte da aba Atendimento. A aba Tags usa o mesmo, para os números baterem. */
+function recorteAtendimento(filtros) {
   const where = ['report_date >= ?', 'report_date <= ?'];
   const params = [soData(filtros.de), soData(filtros.ateInclusivo)];
   filtroIn('status', filtros.status, where, params);
   filtroIn('channel', filtros.canal, where, params);
   filtroIn("case when is_receptive = 1 then 'Receptivo' else 'Ativo' end", filtros.ativoReceptivo, where, params);
-  const onde = where.join(' AND ');
+  return { onde: where.join(' AND '), params };
+}
+
+export async function atendimento(filtros) {
+  const { onde, params } = recorteAtendimento(filtros);
 
   const [porStatus, porDia, porHora, porCanal, porFila, tempos, porTipo, recorrencia, combinacoes, inativNoturno] = await Promise.all([
     query(`select status, count(*) n from ${ATENDIMENTO} where ${onde} group by status order by n desc`, params),
@@ -334,6 +340,134 @@ function agregarTags(linhas, total) {
       atendimentos: ordenadas.reduce((s, j) => s + j.n, 0),
       atendimentosMostrados: ordenadas.slice(0, TETO_JORNADA).reduce((s, j) => s + j.n, 0),
     },
+  };
+}
+
+// ---------------------------------------------------------------------- TAGS
+
+/** `service_type` -> coluna da tabela de tags. */
+const COLUNA_DO_TIPO = { 'Automático': 'automatico', Misto: 'misto', Humano: 'humano', 'Notificação': 'notificacao' };
+const porTipoZerado = () => ({ automatico: 0, misto: 0, humano: 0, notificacao: 0, outros: 0 });
+
+/** Quantos dias depois do cadastro no MatrixGO a tag ainda é "nova". */
+const DIAS_TAG_NOVA = 30;
+
+/** Mesma comparação do resto da taxonomia: sem acento, sem caixa, sem espaço nas pontas. */
+const chaveDaTag = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+
+/** `AAAA-MM-DD` menos N dias, sem passar por UTC (as bases guardam hora local). */
+function diasAntes(dia, dias) {
+  const d = new Date(`${dia}T12:00:00`);
+  d.setDate(d.getDate() - dias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * A aba Tags: TODA tag que aparece no período, sem regra de exclusão.
+ *
+ * A aba Atendimento distribui as tags em cartões (motivo, encerramentos da ISA,
+ * marketing) e descarta de propósito as de controle e as de bot. Em 03/12/2026 isso
+ * escondeu `ISA_IA_COMERCIAL` (nova, sete atendimentos, descartada como bot) e
+ * deixou a pergunta "por que não acho essa tag?" sem resposta na tela. Aqui cada
+ * tag tem uma linha, e a coluna `uso` diz em que cartão da outra aba ela é contada.
+ *
+ * Duas fontes:
+ *  - a base, que já tem toda tag USADA — cruzado em 03/12/2026, as 251 tags que
+ *    aparecem desde jan/2025 estão todas no cadastro do MatrixGO;
+ *  - o cadastro da API (`catalogoTags`), que acrescenta a data de cadastro e as
+ *    tags que ninguém usou no período. Se a API falhar, a aba sai sem essas duas
+ *    colunas e diz por quê, em vez de falhar inteira.
+ *
+ * `n` conta ATENDIMENTOS, uma vez cada: a mesma tag repetida numa combinação não
+ * soma duas vezes. O nome sai exatamente como está na base — `ISA_SUPORTE_TÉCNICO`
+ * e uma variante sem acento seriam duas linhas, porque são duas tags no MatrixGO.
+ */
+export async function tags(filtros) {
+  const { onde, params } = recorteAtendimento(filtros);
+  const [combinacoes, catalogo] = await Promise.all([
+    query(`select tag, coalesce(nullif(service_type, ''), '(sem tipo)') tipo, count(*) n
+             from ${ATENDIMENTO} where ${onde} group by tag, tipo`, params),
+    catalogoTags().then((lista) => ({ lista }), (err) => ({ lista: null, erro: err.message })),
+  ]);
+
+  let total = 0;
+  const semTag = { n: 0, ...porTipoZerado() };
+  const porTag = new Map(); // tag -> { n, automatico, ..., junto: Map }
+
+  for (const linha of combinacoes.rows) {
+    const n = num(linha.n);
+    const coluna = COLUNA_DO_TIPO[linha.tipo] || 'outros';
+    total += n;
+    const lista = [...new Set(separarTags(linha.tag))];
+    if (!lista.length) {
+      semTag.n += n;
+      semTag[coluna] += n;
+      continue;
+    }
+    for (const t of lista) {
+      let e = porTag.get(t);
+      if (!e) {
+        e = { n: 0, ...porTipoZerado(), junto: new Map() };
+        porTag.set(t, e);
+      }
+      e.n += n;
+      e[coluna] += n;
+      for (const outra of lista) if (outra !== t) e.junto.set(outra, (e.junto.get(outra) || 0) + n);
+    }
+  }
+
+  // cadastro: o nome repete com outra caixa (397 registros, 372 nomes); vale o mais antigo
+  const cadastro = new Map();
+  for (const c of catalogo.lista || []) {
+    const k = chaveDaTag(c.nome);
+    const atual = cadastro.get(k);
+    if (!atual || (c.cadastro && (!atual.cadastro || c.cadastro < atual.cadastro))) cadastro.set(k, c);
+  }
+
+  const ate = soData(filtros.ateInclusivo);
+  const novaDesde = diasAntes(ate, DIAS_TAG_NOVA);
+  const descricao = (chave, cad) => ({
+    chave,
+    label: motivoLegivel(chave),
+    familia: familiaDaTag(chave),
+    uso: usoNaTela(chave),
+    cod: cad?.cod ?? null,
+    cadastro: cad?.cadastro ?? null,
+    nova: Boolean(cad?.cadastro && cad.cadastro >= novaDesde && cad.cadastro <= ate),
+  });
+
+  const usadas = [...porTag.entries()]
+    .map(([chave, e]) => {
+      // com quem a tag costuma vir: é o que diz se ela é assunto ou controle
+      const junto = [...e.junto.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+        .map(([outra, c]) => `${outra} (${Math.round((c / e.n) * 100)}%)`).join(' · ');
+      const { junto: _descarta, ...contagens } = e;
+      return {
+        ...descricao(chave, cadastro.get(chaveDaTag(chave))),
+        ...contagens,
+        pct: total ? e.n / total : null,
+        junto: junto || 'sozinha',
+      };
+    })
+    .sort((a, b) => b.n - a.n);
+
+  // cadastradas até o fim do período e sem nenhum atendimento nele
+  const vistas = new Set(usadas.map((u) => chaveDaTag(u.chave)));
+  const semUso = [...cadastro.entries()]
+    .filter(([k, c]) => !vistas.has(k) && (!c.cadastro || c.cadastro <= ate))
+    .map(([, c]) => ({ ...descricao(c.nome, c), n: 0, ...porTipoZerado(), pct: 0, junto: '—', semUso: true }))
+    .sort((a, b) => String(b.cadastro).localeCompare(String(a.cadastro)));
+
+  return {
+    total,
+    comTag: total - semTag.n,
+    semTag,
+    tags: usadas,
+    semUso,
+    novaDesde,
+    catalogo: catalogo.lista
+      ? { disponivel: true, registros: catalogo.lista.length }
+      : { disponivel: false, erro: catalogo.erro },
   };
 }
 

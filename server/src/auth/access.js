@@ -66,6 +66,7 @@ export const TELAS = [
   { id: 'sup-executivo', relatorio: 'Suporte', curto: 'Executivo', label: 'Suporte · Report Executivo', rota: '/sup/executivo', descricao: 'Acompanhamento, entrantes e eventos massivos consolidados' },
   // Analíticos
   { id: 'analiticos-atendimento', relatorio: 'Analíticos', curto: 'Atendimento', label: 'Analíticos · Atendimento', rota: '/analiticos', descricao: 'Analítico de atendimento por canal e agente (1,6 mi de registros)' },
+  { id: 'analiticos-tags', relatorio: 'Analíticos', curto: 'Tags', label: 'Analíticos · Tags', rota: '/analiticos/tags', descricao: 'Toda tag do MatrixGO no período, sem regra de exclusão, com a data de cadastro' },
   { id: 'analiticos-hsm', relatorio: 'Analíticos', curto: 'HSM', label: 'Analíticos · Mensagens HSM', rota: '/analiticos/hsm', descricao: 'Mensagens HSM enviadas por template e categoria' },
   { id: 'analiticos-cx', relatorio: 'Analíticos', curto: 'CX', label: 'Analíticos · CX Pós-Instalação', rota: '/analiticos/cx', descricao: 'Três fluxos do n8n: cobrança, CX 72h e verificação pós-massiva' },
 ];

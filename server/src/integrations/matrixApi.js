@@ -59,3 +59,57 @@ export async function agentesMatrix() {
   cachedAt = Date.now();
   return cache;
 }
+
+let cacheTags = null;
+let cacheTagsEm = 0;
+
+/**
+ * Cadastro de tags do MatrixGO: `GET /rest/v1/tag?page=N`, 100 por página, com
+ * `{ cod_tag, nom_tag, dat_cadastro }` em `rows` e o total de páginas em `pages`.
+ *
+ * Não existe variável própria: o endereço sai do mesmo host de `MATRIX_API_URL`
+ * (que aponta para `/rest/v1/agentes`) e usa o mesmo token — conferido em
+ * 03/12/2026, 397 tags em 4 páginas. Assim a stack não precisa de variável nova.
+ *
+ * O que ela acrescenta à base, que já tem toda tag USADA: a data de cadastro (é o
+ * que mostra uma tag nova) e as tags cadastradas que ninguém usou no período.
+ * Mesma regra da lista de agentes: lista incompleta não entra no cache.
+ */
+export async function catalogoTags() {
+  if (cacheTags && Date.now() - cacheTagsEm < TTL_MS) return cacheTags;
+  if (!config.matrixApi.url || !config.matrixApi.token) {
+    throw new Error('MATRIX_API_URL/MATRIX_API_TOKEN não configurados');
+  }
+
+  const linhas = [];
+  try {
+    let paginas = 1;
+    for (let page = 1; page <= paginas && page <= 50; page += 1) {
+      const url = new URL('/rest/v1/tag', config.matrixApi.url);
+      url.searchParams.set('page', String(page));
+      const resp = await fetch(url, {
+        headers: { Authorization: config.matrixApi.token },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} na página ${page} do cadastro de tags`);
+      const data = await resp.json();
+      paginas = Number(data.pages) || 1;
+      if (!data.rows?.length) break;
+      linhas.push(...data.rows);
+    }
+  } catch (err) {
+    // um cadastro velho serve melhor do que nenhum: tag nova é rara
+    console.error(`[matrixApi] cadastro de tags: ${err.message}${cacheTags ? ' — mantido o anterior' : ''}`);
+    if (cacheTags) return cacheTags;
+    throw err;
+  }
+
+  cacheTags = linhas.map((r) => ({
+    cod: r.cod_tag,
+    nome: String(r.nom_tag ?? '').trim(),
+    // 'AAAA-MM-DD HH:MM:SS' em hora local; a data basta e não passa por Date
+    cadastro: r.dat_cadastro ? String(r.dat_cadastro).slice(0, 10) : null,
+  })).filter((r) => r.nome);
+  cacheTagsEm = Date.now();
+  return cacheTags;
+}
