@@ -188,6 +188,11 @@ export function useAnaliticoAtendimento(filtros) {
   return useQuery({ queryKey: ['analiticos', 'atendimento', filtros], queryFn: () => apiGet('/analiticos/atendimento', filtros) });
 }
 
+/** Toda tag do período, sem regra de exclusão — a aba Analíticos · Tags. */
+export function useAnaliticoTags(filtros) {
+  return useQuery({ queryKey: ['analiticos', 'tags', filtros], queryFn: () => apiGet('/analiticos/tags', filtros) });
+}
+
 export function useAnaliticoHsm(filtros) {
   return useQuery({ queryKey: ['analiticos', 'hsm', filtros], queryFn: () => apiGet('/analiticos/hsm', filtros) });
 }
