@@ -11,7 +11,7 @@ import { Produtividade } from './pages/Produtividade';
 import { Quartis } from './pages/Quartis';
 import { SupExecutivo } from './pages/SupExecutivo';
 import { SupMatrix, SupNative } from './pages/SupPlataforma';
-import { AnaliticoAtendimento, AnaliticoCx, AnaliticoHsm } from './pages/Analiticos';
+import { AnaliticoAtendimento, AnaliticoCx, AnaliticoHsm, AnaliticoTags } from './pages/Analiticos';
 import Configuracoes from './pages/Configuracoes';
 import { Loading } from './components/ui';
 import { Icone } from './components/Icone';
@@ -80,6 +80,7 @@ const RELATORIOS = [
     titulo: 'Relatórios Analíticos de Atendimento e HSM',
     paginas: [
       { path: '/analiticos', label: 'Atendimento', tela: 'analiticos-atendimento', fim: true },
+      { path: '/analiticos/tags', label: 'Tags', tela: 'analiticos-tags' },
       { path: '/analiticos/hsm', label: 'Mensagens HSM', tela: 'analiticos-hsm' },
       { path: '/analiticos/cx', label: 'CX Pós-Instalação', tela: 'analiticos-cx' },
     ],
@@ -98,6 +99,7 @@ const ROTAS = [
   { path: '/sup/native', tela: 'sup-native', el: <SupNative /> },
   { path: '/sup/executivo', tela: 'sup-executivo', el: <SupExecutivo /> },
   { path: '/analiticos', tela: 'analiticos-atendimento', el: <AnaliticoAtendimento /> },
+  { path: '/analiticos/tags', tela: 'analiticos-tags', el: <AnaliticoTags /> },
   { path: '/analiticos/hsm', tela: 'analiticos-hsm', el: <AnaliticoHsm /> },
   { path: '/analiticos/cx', tela: 'analiticos-cx', el: <AnaliticoCx /> },
 ];
