@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   useAnaliticoAtendimento, useAnaliticoCx, useAnaliticoCxCruzado, useAnaliticoDisparos,
-  useAnaliticoHsm, useAnaliticoHsmFalhas, useAnaliticosFiltros, useAnaliticoTags,
+  useAnaliticoHsm, useAnaliticoHsmFalhas, useAnaliticoIaComercial, useAnaliticosFiltros, useAnaliticoTags,
 } from '../api';
 import { CORES, ComboChart } from '../components/charts';
 import { useAlturaNoCromo } from '../components/cromo';
@@ -592,6 +592,182 @@ export function AnaliticoTags() {
                   fmt: (v) => <span className="an-corta largo" title={v}>{v}</span>,
                 },
                 { key: 'cadastro', titulo: 'Cadastro', align: 'center', fmt: dataCurta },
+              ]}
+            />
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- IA COMERCIAL
+
+/** Cor por grupo de desfecho, na ordem fixa da marca: atendente, sem atendente, fila. */
+const COR_GRUPO_IA = { atendente: CORES.gold, sem: CORES.orange, fila: CORES.ink };
+/** `AAAA-MM-DD HH:MM:SS` -> `DD/MM HH:MM`, sem passar por Date. */
+const diaHora = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16)}` : '—');
+const minutosCurto = (m) => (m === null || m === undefined ? '—' : m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`);
+
+/**
+ * Monitor da IA de vendas: quem entrou no agente de IA que a ISA aciona e não
+ * chegou a um atendente (pedido de 03/12/2026: "esses caras são um problema").
+ *
+ * A lista de casos é o centro da aba: o volume hoje é de poucos por semana, e o
+ * que se faz com eles é abrir um a um no MatrixGO pelo protocolo. Os indicadores e
+ * o gráfico dizem se o problema está crescendo.
+ *
+ * Só o período filtra: status e canal partiriam o funil ao meio.
+ */
+export function AnaliticoIaComercial() {
+  const padrao = usePeriodoPadrao();
+  const { valores, definirVarios, limpar, temFiltro } = useFiltros({ de: padrao.de, ate: padrao.ate });
+  const filtros = { de: valores.de, ate: valores.ate };
+  const consulta = useAnaliticoIaComercial(filtros);
+  const d = consulta.data;
+
+  const [desfecho, setDesfecho] = useState('');
+  const [busca, setBusca] = useState('');
+
+  const refKpis = useRef(null);
+  useAlturaNoCromo(refKpis, '--h-kpis');
+
+  const total = d?.total || 0;
+  const casos = (d?.casos || []).filter((c) => (!desfecho || c.desfecho === desfecho)
+    && (!busca.trim() || String(c.protocolo || '').includes(busca.trim()) || c.tags.toLowerCase().includes(busca.trim().toLowerCase())));
+  const desfechosComCaso = (d?.porDesfecho || []).filter((x) => x.grupo !== 'atendente' && x.n > 0);
+
+  return (
+    <div className="page rola">
+      <div className="filtros">
+        <span className="rotulo">Filtros</span>
+        <FiltroPeriodo de={valores.de} ate={valores.ate} onChange={(de, ate) => { definirVarios({ de, ate }); }} />
+        {temFiltro && <button type="button" className="limpar" onClick={limpar}>Limpar filtros</button>}
+      </div>
+
+      <FaixaKpis
+        refFaixa={refKpis}
+        itens={[
+          {
+            label: 'Entraram na IA',
+            value: int(total),
+            desc: (d?.porEntrada || []).map((e) => `${int(e.n)} ${e.chave}`).join(' · ') || 'Nenhuma entrada no período',
+          },
+          {
+            label: 'Foram para atendente',
+            value: int(d?.atendente ?? 0),
+            desc: total ? `${pct(d.atendente / total, 1)} · ${int(d.atendenteDepois)} só vistos na db_matrix` : '—',
+            title: 'Inclui quem estava na fila na hora da carga e recebeu mensagem de atendente depois, segundo a db_matrix.',
+          },
+          {
+            label: 'Sem atendente',
+            value: int(d?.semAtendente ?? 0),
+            desc: total ? `${pct(d.semAtendente / total, 1)} · erro, sem viabilidade, inatividade, IA` : '—',
+            title: 'Entraram na IA e terminaram sem nenhuma mensagem de atendente, nem na analítica nem na db_matrix.',
+          },
+          {
+            label: 'Na fila, sem resposta',
+            value: int(d?.fila ?? 0),
+            desc: 'Passados para a fila; nenhum atendente respondeu',
+          },
+        ]}
+      />
+
+      <Aviso tom="neutro">
+        Entrada na IA = tag <code>ISA_IA_COMERCIAL</code> (atual), <code>ISA_MORPHEUS_COMERCIAL</code> ou{' '}
+        <code>morpheus_ia_comercial</code>. <code>comercial_IA_inicio</code> fica de fora: é o bot do
+        Departamento Pessoal. A base analítica é uma foto da carga diária, então quem aparece sem
+        atendente é conferido na <code>db_matrix</code>, atualizada minuto a minuto.
+      </Aviso>
+      {d?.conferencia?.erro && (
+        <Aviso>
+          {d.conferencia.erro} Quem estava na fila na hora da carga pode ter sido atendido depois e
+          aparecer aqui como sem resposta.
+        </Aviso>
+      )}
+
+      <Visual className="v-grafico" title="Entradas por semana" sub="Semana começando na segunda-feira">
+        {consulta.isLoading ? <Loading />
+          : consulta.isError ? <Erro erro={consulta.error} />
+          : !d?.porSemana?.length ? <Vazio texto="Ninguém entrou na IA comercial neste período" />
+          : (
+            <>
+              <Legenda itens={[
+                { label: 'Foram para atendente', cor: COR_GRUPO_IA.atendente },
+                { label: 'Sem atendente', cor: COR_GRUPO_IA.sem },
+                { label: 'Na fila, sem resposta', cor: COR_GRUPO_IA.fila },
+              ]}
+              />
+              <ComboChart
+                data={d.porSemana}
+                barras={[
+                  { key: 'atendente', nome: 'Foram para atendente', cor: COR_GRUPO_IA.atendente },
+                  { key: 'sem', nome: 'Sem atendente', cor: COR_GRUPO_IA.sem },
+                  { key: 'fila', nome: 'Na fila, sem resposta', cor: COR_GRUPO_IA.fila },
+                ]}
+              />
+            </>
+          )}
+      </Visual>
+
+      <div className="grid linha-dupla">
+        <Card titulo="Desfecho" sub="Cada entrada uma vez, no desfecho mais forte" consulta={consulta} vazio={!total}>
+          <ListaBarras
+            itens={(d?.porDesfecho || []).filter((x) => x.n > 0).map((x) => ({ id: x.chave, chave: x.label, n: x.n, pct: x.pct, grupo: x.grupo }))}
+            corDe={(i) => COR_GRUPO_IA[i.grupo]}
+            nomeExport="Desfecho"
+          />
+        </Card>
+        <Card
+          titulo="Tabulação do vendedor"
+          sub="De quem chegou a um atendente — o que ele registrou ao fechar"
+          consulta={consulta}
+          vazio={!d?.tabulacoes?.length}
+        >
+          <ListaBarras itens={d?.tabulacoes} corDe={() => CORES.gold} nomeExport="Tabulação" />
+        </Card>
+      </div>
+
+      <Card
+        titulo="Casos sem atendente"
+        sub={d && d.casosTotal > d.casos.length
+          ? `Os ${int(d.casos.length)} mais recentes de ${int(d.casosTotal)} — os indicadores contam todos`
+          : 'Do mais recente ao mais antigo · procure o protocolo no MatrixGO'}
+        consulta={consulta}
+        vazio={!d?.casosTotal}
+      >
+        <div className="an-filtros-card">
+          <input type="text" placeholder="Buscar protocolo ou tag…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <select value={desfecho} onChange={(e) => setDesfecho(e.target.value)}>
+            <option value="">Desfecho: todos</option>
+            {desfechosComCaso.map((x) => <option key={x.chave} value={x.chave}>{x.label} ({int(x.n)})</option>)}
+          </select>
+          {(busca || desfecho) && (
+            <button type="button" className="an-mais" onClick={() => { setBusca(''); setDesfecho(''); }}>limpar</button>
+          )}
+          <span className="an-conta">{int(casos.length)} caso(s)</span>
+        </div>
+        <div className="an-tabela-wrap">
+          {!casos.length ? <Vazio texto="Nenhum caso para estes filtros" /> : (
+            <Tabela
+              nomeExport="Casos sem atendente"
+              dados={casos.map((c, i) => ({ ...c, __key: `${c.protocolo}-${i}` }))}
+              ordemInicial={{ key: 'entrada', dir: 'desc' }}
+              colunas={[
+                { key: 'entrada', titulo: 'Entrada', align: 'left', fmt: diaHora },
+                { key: 'protocolo', titulo: 'Protocolo', align: 'left', fmt: (v) => v || '—' },
+                {
+                  key: 'desfechoLabel',
+                  titulo: 'Desfecho',
+                  align: 'left',
+                  corFundo: (c) => (c.desfecho === 'sem_viabilidade' ? CORES.fundoNeutro : CORES.fundoAtencao),
+                },
+                { key: 'status', titulo: 'Status na carga', align: 'left' },
+                { key: 'msgCliente', titulo: 'Msg cliente', fmt: int },
+                { key: 'msgIa', titulo: 'Msg IA', fmt: int },
+                { key: 'duracaoMin', titulo: 'Duração', fmt: minutosCurto },
+                { key: 'tagEntrada', titulo: 'Entrada por', align: 'left' },
+                { key: 'tags', titulo: 'Tags', align: 'left', fmt: (v) => <span className="an-corta largo" title={v}>{v}</span> },
               ]}
             />
           )}

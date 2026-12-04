@@ -53,6 +53,21 @@ export const ehTagIsa = (t) => semAcento(t).startsWith('isa_');
 export const ehTagHumano = (t) => semAcento(t).startsWith('atendimento_humano');
 
 /**
+ * Entrada no agente de IA de VENDAS que a ISA aciona — uma tag por geração do fluxo:
+ *   `morpheus_ia_comercial`   abr–mai/2026
+ *   `ISA_MORPHEUS_COMERCIAL`  jul–dez/2026 (2.141 atendimentos só em julho)
+ *   `ISA_IA_COMERCIAL`        desde 27/11/2026, o nó atual do fluxo
+ * Conferido em 04/12/2026: as três só aparecem em filas de vendas (e na de suporte,
+ * quando a IA encerra sozinha), nunca junto de `fluxo_dp_*`.
+ *
+ * `comercial_IA_inicio` NÃO entra, apesar do nome: é o bot do Departamento Pessoal
+ * (filas "DEPARTAMENTO PESSOAL - GRUPO…", sempre com `fluxo_dp_*`). Somá-la poria
+ * conversa de colaborador interno dentro do funil de vendas.
+ */
+const ENTRADAS_IA_COMERCIAL = new Set(['morpheus_ia_comercial', 'isa_morpheus_comercial', 'isa_ia_comercial']);
+export const ehEntradaIaComercial = (t) => ENTRADAS_IA_COMERCIAL.has(semAcento(t).trim());
+
+/**
  * Tag de campanha de marketing.
  *
  * Duas correções em relação à app original, ambas medidas na base:

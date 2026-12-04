@@ -109,6 +109,8 @@ geral.get('/sup/filtros', ...rota('sup/filtros', (req) => sup.filtrosDisponiveis
 geral.get('/analiticos/atendimento', ...rota('analiticos/atendimento', (req) => analiticos.atendimento(filtrosDaQuery(req)), { tela: 'analiticos-atendimento' }));
 // toda tag do período, sem regra de exclusão, com o cadastro da API do MatrixGO
 geral.get('/analiticos/tags', ...rota('analiticos/tags', (req) => analiticos.tags(filtrosDaQuery(req)), { tela: 'analiticos-tags' }));
+// quem entrou na IA de vendas e não chegou a um atendente, conferido na db_matrix
+geral.get('/analiticos/ia-comercial', ...rota('analiticos/ia-comercial', (req) => analiticos.iaComercial(filtrosDaQuery(req)), { tela: 'analiticos-ia-comercial' }));
 geral.get('/analiticos/hsm', ...rota('analiticos/hsm', (req) => analiticos.hsm(filtrosDaQuery(req)), { tela: 'analiticos-hsm' }));
 geral.get('/analiticos/cx', ...rota('analiticos/cx', (req) => analiticos.cx(filtrosDaQuery(req)), { tela: 'analiticos-cx' }));
 geral.get('/analiticos/cx/detalhamento', ...rota('analiticos/cx/detalhamento', (req) => analiticos.detalhamentoCx(filtrosDaQuery(req), Number(req.query.limite) || 500), { tela: 'analiticos-cx' }));
