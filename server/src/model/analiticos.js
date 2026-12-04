@@ -2,8 +2,8 @@ import { query } from '../db/maria.js';
 import { catalogoTags } from '../integrations/matrixApi.js';
 import {
   CATEGORIAS_ISA, chavesDeTelefone, combinacaoAtendeIsa, combinacaoEhEncerramentoIsa,
-  ehTagCxNok, ehTagCxOk, ehTagCx, ehTagDeAssunto, ehTagMarketing, familiaDaTag,
-  motivoLegivel, normalizarRecorrencia, separarTags, soDigitos, tagAmigavel, usoNaTela,
+  ehEntradaIaComercial, ehTagCxNok, ehTagCxOk, ehTagCx, ehTagDeAssunto, ehTagHumano, ehTagMarketing,
+  familiaDaTag, motivoLegivel, normalizarRecorrencia, separarTags, soDigitos, tagAmigavel, usoNaTela,
 } from './tags.js';
 
 /**
@@ -468,6 +468,211 @@ export async function tags(filtros) {
     catalogo: catalogo.lista
       ? { disponivel: true, registros: catalogo.lista.length }
       : { disponivel: false, erro: catalogo.erro },
+  };
+}
+
+// --------------------------------------------------------------- IA COMERCIAL
+
+/** A tabela de atendimento humano, atualizada minuto a minuto (a analítica é diária). */
+const MATRIX_HUMANO = 'API_WebDeveloper.db_matrix';
+
+/** Status de quem foi passado para uma fila e ainda não tinha terminado na hora da carga. */
+const STATUS_NA_FILA = new Set([
+  'Aguardando atendimento', 'Transferido', 'Atendimento pendente', 'Em atendimento',
+  'Transferido Pendência - Fila Prioritária',
+]);
+
+/** Desfechos, na ordem em que a tela mostra. `grupo` é o que vira indicador. */
+export const DESFECHOS_IA_COMERCIAL = [
+  { chave: 'atendente', label: 'Foi para atendente', grupo: 'atendente' },
+  { chave: 'atendente_depois', label: 'Foi para atendente (conferido na db_matrix)', grupo: 'atendente' },
+  { chave: 'fila', label: 'Na fila, sem resposta de atendente', grupo: 'fila' },
+  { chave: 'erro', label: 'Erro da IA', grupo: 'sem' },
+  { chave: 'sem_viabilidade', label: 'Sem viabilidade (IA encerrou)', grupo: 'sem' },
+  { chave: 'inatividade', label: 'Encerrado por inatividade', grupo: 'sem' },
+  { chave: 'parado', label: 'Parado com a IA, sem encerramento', grupo: 'sem' },
+  { chave: 'sem_interacao', label: 'Cliente não interagiu', grupo: 'sem' },
+  { chave: 'encerrado_ia', label: 'Encerrado pela IA', grupo: 'sem' },
+];
+const DESFECHO_POR_CHAVE = new Map(DESFECHOS_IA_COMERCIAL.map((d) => [d.chave, d]));
+
+/** Prefixo que toda tabulação de vendas repete; sem ele o motivo cabe no gráfico. */
+const PREFIXO_TABULACAO = /^STATUS ATENDIMENTO \(0800\) VENDAS\s*-\s*/i;
+
+/** `AAAA-MM-DD` da segunda-feira da semana, sem passar por UTC. */
+function segundaDaSemana(dia) {
+  const d = new Date(`${String(dia).slice(0, 10)}T12:00:00`);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Minutos entre dois `AAAA-MM-DD HH:MM:SS` em hora local; null se faltar um. */
+function minutosEntre(de, ate) {
+  if (!de || !ate) return null;
+  const ms = new Date(String(ate).replace(' ', 'T')) - new Date(String(de).replace(' ', 'T'));
+  return Number.isFinite(ms) ? Math.round(ms / 60000) : null;
+}
+
+/**
+ * O desfecho de um atendimento que entrou na IA de vendas.
+ *
+ * A ordem importa: quem falou com gente é "atendente" mesmo que a IA tenha dado
+ * erro antes (o erro roteia para humano), e quem ficou numa fila não é "encerrado
+ * pela IA" — foi passado adiante e esperou.
+ *
+ * Dois desfechos separam o que é saída prevista do que é falha, ambos vistos na
+ * lista de novembro/2026:
+ *  - `sem_viabilidade`: a IA consultou o endereço, deu negativa e encerrou. Sem
+ *    cobertura não há venda; é o fluxo funcionando, não um cliente perdido;
+ *  - `parado`: status "Automático" e sem data de fim — a conversa ainda estava com
+ *    a IA quando a carga passou (6 a 30 h depois), sem ninguém fechar.
+ */
+function desfechoIaComercial(linha, tags, respondidoDepois) {
+  const temTag = (trecho) => tags.some((t) => chaveDaTag(t).includes(trecho));
+  if (tags.some(ehTagHumano) || num(linha.agent_message_count) > 0) return 'atendente';
+  if (respondidoDepois) return 'atendente_depois';
+  if (STATUS_NA_FILA.has(linha.status)) return 'fila';
+  if (temTag('erro')) return 'erro';
+  if (temTag('viabilidade_negativa')) return 'sem_viabilidade';
+  if (/inatividade/i.test(linha.status || '') || temTag('inatividade')) return 'inatividade';
+  if (linha.status === 'Automático' && !linha.finished_at) return 'parado';
+  if (num(linha.client_message_count) <= 1) return 'sem_interacao';
+  return 'encerrado_ia';
+}
+
+/** Teto da lista de casos; o resto entra nos indicadores e o CSV avisa. */
+const TETO_CASOS_IA = 500;
+
+/**
+ * Monitor da IA de vendas: quem entrou no agente de IA que a ISA aciona e NÃO
+ * chegou a um atendente.
+ *
+ * Pedido do usuário em 03/12/2026: "os que começam com a ISA mas não são enviados
+ * pra um humano são um problema". A entrada é a tag do nó do fluxo
+ * (`ehEntradaIaComercial`); o desfecho sai das tags, do status e da contagem de
+ * mensagens.
+ *
+ * O cuidado que mudou a conta: a tabela analítica é FOTO da carga diária. A linha
+ * é gravada de 6 a 30 horas depois da entrada e não volta a ser atualizada, então
+ * "Aguardando atendimento" ali quer dizer "ainda esperava quando a carga passou".
+ * Na fila de vendas, 94% desses tiveram mensagem de atendente depois (novembro de
+ * 2026). Por isso todo caso sem atendente na analítica é conferido na `db_matrix`,
+ * que é atualizada minuto a minuto, pelo protocolo. A `db_matrix` não tem índice em
+ * `protocolo`: a consulta vai só com os casos pendentes, que são poucos.
+ *
+ * Só o período filtra: status e canal partiriam o funil ao meio.
+ */
+export async function iaComercial(filtros) {
+  const params = [soData(filtros.de), soData(filtros.ateInclusivo)];
+  const { rows } = await query(
+    `select report_date, entry_at, finished_at, protocol_number, service_type, status,
+            coalesce(nullif(service_name, ''), '-') fila, queue_path,
+            client_message_count, auto_message_count, agent_message_count, tag
+       from ${ATENDIMENTO}
+      where report_date >= ? and report_date <= ?
+        and (tag like '%ISA\\_IA\\_COMERCIAL%' or tag like '%MORPHEUS\\_COMERCIAL%' or tag like '%morpheus\\_ia\\_comercial%')`,
+    params,
+  );
+
+  // o LIKE é a peneira grossa; a tag exata decide
+  const linhas = rows
+    .map((r) => ({ ...r, tags: separarTags(r.tag) }))
+    .map((r) => ({ ...r, entrada: r.tags.find(ehEntradaIaComercial) }))
+    .filter((r) => r.entrada);
+
+  // quem não teve atendente na foto da carga vai conferir na db_matrix
+  const pendentes = [...new Set(linhas
+    .filter((r) => desfechoIaComercial(r, r.tags, false) !== 'atendente' && r.protocol_number)
+    .map((r) => String(r.protocol_number)))];
+  const respondidos = new Set();
+  let conferencia = { consultados: pendentes.length, respondidos: 0, erro: null };
+  try {
+    for (let i = 0; i < pendentes.length; i += 500) {
+      const lote = pendentes.slice(i, i + 500);
+      // CAST: protocolo é numérico lá e texto aqui; comparar número com texto passa
+      // por DOUBLE e perde dígito em protocolo de 16 casas
+      const { rows: m } = await query(
+        `select cast(protocolo as char) protocolo from ${MATRIX_HUMANO}
+          where cast(protocolo as char) in (${lote.map(() => '?').join(',')})
+            and nullif(nullif(data_primeira_mensagem_agente, ''), 'null') is not null`,
+        lote,
+      );
+      for (const x of m) respondidos.add(String(x.protocolo));
+    }
+    conferencia.respondidos = respondidos.size;
+  } catch (err) {
+    // sem a conferência a tela ainda serve: os "na fila" ficam como estavam na carga
+    console.error('[analiticos] conferência na db_matrix falhou:', err.message);
+    conferencia = { ...conferencia, erro: 'Não foi possível conferir na db_matrix agora.' };
+  }
+
+  const porDesfecho = new Map(DESFECHOS_IA_COMERCIAL.map((d) => [d.chave, 0]));
+  const porEntrada = new Map();
+  const porSemana = new Map();
+  const tabulacoes = new Map();
+  const casos = [];
+
+  for (const r of linhas) {
+    const desfecho = desfechoIaComercial(r, r.tags, respondidos.has(String(r.protocol_number)));
+    const { grupo } = DESFECHO_POR_CHAVE.get(desfecho);
+    porDesfecho.set(desfecho, porDesfecho.get(desfecho) + 1);
+    porEntrada.set(r.entrada, (porEntrada.get(r.entrada) || 0) + 1);
+
+    const semana = segundaDaSemana(r.report_date);
+    const s = porSemana.get(semana) || { total: 0, atendente: 0, sem: 0, fila: 0 };
+    s.total += 1;
+    s[grupo] += 1;
+    porSemana.set(semana, s);
+
+    if (grupo === 'atendente') {
+      const tab = String(r.queue_path || '').replace(PREFIXO_TABULACAO, '').trim() || '(sem tabulação)';
+      tabulacoes.set(tab, (tabulacoes.get(tab) || 0) + 1);
+    } else {
+      casos.push({
+        entrada: r.entry_at,
+        dia: soData(r.report_date),
+        protocolo: r.protocol_number ? String(r.protocol_number) : null,
+        tagEntrada: r.entrada,
+        desfecho,
+        desfechoLabel: DESFECHO_POR_CHAVE.get(desfecho).label,
+        status: r.status || '—',
+        fila: r.fila,
+        msgCliente: num(r.client_message_count) || 0,
+        msgIa: num(r.auto_message_count) || 0,
+        duracaoMin: minutosEntre(r.entry_at, r.finished_at),
+        tags: r.tags.join(' · '),
+      });
+    }
+  }
+
+  const total = linhas.length;
+  const soma = (grupo) => DESFECHOS_IA_COMERCIAL.filter((d) => d.grupo === grupo)
+    .reduce((acc, d) => acc + porDesfecho.get(d.chave), 0);
+  casos.sort((a, b) => String(b.entrada).localeCompare(String(a.entrada)));
+  const lista = (mapa, base) => [...mapa.entries()]
+    .map(([chave, n]) => ({ chave, n, pct: base ? n / base : null }))
+    .sort((a, b) => b.n - a.n);
+  const atendente = soma('atendente');
+
+  return {
+    total,
+    atendente,
+    atendenteDepois: porDesfecho.get('atendente_depois'),
+    semAtendente: soma('sem'),
+    fila: soma('fila'),
+    porDesfecho: DESFECHOS_IA_COMERCIAL.map((d) => ({
+      chave: d.chave, label: d.label, grupo: d.grupo,
+      n: porDesfecho.get(d.chave), pct: total ? porDesfecho.get(d.chave) / total : null,
+    })),
+    porEntrada: lista(porEntrada, total),
+    porSemana: [...porSemana.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([semana, s]) => ({
+      periodo: semana, label: rotuloDia(semana), ...s,
+    })),
+    // a tabulação é do vendedor: a base é quem chegou a ele
+    tabulacoes: lista(tabulacoes, atendente),
+    casos: casos.slice(0, TETO_CASOS_IA),
+    casosTotal: casos.length,
+    conferencia,
   };
 }
 
