@@ -485,12 +485,13 @@ const STATUS_NA_FILA = new Set([
 /** Desfechos, na ordem em que a tela mostra. `grupo` é o que vira indicador. */
 export const DESFECHOS_IA_COMERCIAL = [
   { chave: 'atendente', label: 'Foi para atendente', grupo: 'atendente' },
-  { chave: 'atendente_depois', label: 'Foi para atendente (conferido na db_matrix)', grupo: 'atendente' },
-  { chave: 'fila', label: 'Na fila, sem resposta de atendente', grupo: 'fila' },
+  { chave: 'atendente_depois', label: 'Atendente (via db_matrix)', grupo: 'atendente' },
+  { chave: 'fila', label: 'Na fila, sem resposta', grupo: 'fila' },
   { chave: 'erro', label: 'Erro da IA', grupo: 'sem' },
-  { chave: 'sem_viabilidade', label: 'Sem viabilidade (IA encerrou)', grupo: 'sem' },
+  { chave: 'sem_viabilidade', label: 'Sem viabilidade', grupo: 'sem' },
   { chave: 'inatividade', label: 'Encerrado por inatividade', grupo: 'sem' },
-  { chave: 'parado', label: 'Parado com a IA, sem encerramento', grupo: 'sem' },
+  // status "Automático" e sem data de fim: a conversa ficou com a IA, ninguém fechou
+  { chave: 'parado', label: 'Parado com a IA', grupo: 'sem' },
   { chave: 'sem_interacao', label: 'Cliente não interagiu', grupo: 'sem' },
   { chave: 'encerrado_ia', label: 'Encerrado pela IA', grupo: 'sem' },
 ];
