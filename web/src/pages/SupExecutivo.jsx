@@ -67,6 +67,13 @@ function TabelaAcompanhamento({ dados }) {
           bold: true,
           corFundo: (d) => escalaGradiente(d.entrantes, 0, maxEntrantes, CORES.goldLight, CORES.gold600),
         },
+        {
+          key: 'cr',
+          titulo: 'CR %',
+          fmt: (v) => (v === null || v === undefined ? '—' : pct(v, 2)),
+          bold: true,
+          title: 'Contact rate: entrantes acumulados ÷ base de clientes do último fechamento até o fim do período (nunca o dia corrente)',
+        },
         { key: 'meta', titulo: 'Meta', fmt: (v) => (v === null ? '—' : int(v)) },
         {
           key: 'desvioMeta',
@@ -101,6 +108,19 @@ function TabelaAcompanhamento({ dados }) {
       ]}
     />
   );
+}
+
+/**
+ * Memória de cálculo do CR %, na linha de explicação da tabela: a base é a mesma
+ * em todas as linhas, então aparece uma vez aqui e não repetida numa coluna.
+ */
+function memoriaCR(dados) {
+  const base = dados?.find((d) => d.baseClientes)?.baseClientes;
+  const data = dados?.find((d) => d.baseData)?.baseData;
+  if (!base || !data) return ' · CR %: sem base de clientes gravada até o fim do período';
+  // a data vem 'YYYY-MM-DD'; `new Date()` nela leria UTC e mostraria o dia anterior
+  return ` · CR % = entrantes ÷ base de clientes de ${data.split('-').reverse().join('/')} (${int(base)}), `
+    + 'o último fechamento até o fim do período, nunca o dia corrente';
 }
 
 /** Ontem: o dia fechado mais recente, que é como este report é lido de manhã. */
@@ -183,7 +203,8 @@ export function SupExecutivo() {
               + ' · NS Matrix conta a resposta em até 45s na ENTRADA da fila; NS Native, 25s de espera'
               + (periodoLongo
                 ? ' · ATENÇÃO: a meta é a média de UM dia (as 6 últimas do mesmo dia da semana), então com período de vários dias a coluna "% vs meta" não compara'
-                : ' · meta = média das 6 últimas datas do mesmo dia da semana')}
+                : ' · meta = média das 6 últimas datas do mesmo dia da semana')
+              + memoriaCR(acompanhamento.data)}
             actions={<BotaoInsights visual="sup-executivo:acompanhamento" titulo="Acompanhamento por Checkpoint" filtros={filtros} />}
             flush
           >
