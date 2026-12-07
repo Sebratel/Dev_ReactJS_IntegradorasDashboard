@@ -126,7 +126,10 @@ export const VISUAIS = {
       + `a meta é ${sup.META_NS * 100}%. `
       + '`meta` de entrantes é a média das 6 últimas datas do mesmo dia da semana, então ela '
       + 'descreve UM dia: período de vários dias soma os entrantes contra a régua de um só, e a '
-      + 'tela avisa isso. Massivas são contadas por faixa, não acumuladas.',
+      + 'tela avisa isso. Massivas são contadas por faixa, não acumuladas. '
+      + '`cr` é o contact rate: entrantes acumulados ÷ `baseClientes`, a base de clientes do último '
+      + 'fechamento diário até o fim do período (`baseData`, nunca o dia corrente); os filtros mudam só '
+      + 'os entrantes.',
     montar: (f) => sup.acompanhamento(f),
     recorte: (d) => ({ checkpoints: d, metaNivelServico: sup.META_NS }),
   },
