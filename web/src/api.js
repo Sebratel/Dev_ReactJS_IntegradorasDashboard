@@ -193,6 +193,11 @@ export function useAnaliticoTags(filtros) {
   return useQuery({ queryKey: ['analiticos', 'tags', filtros], queryFn: () => apiGet('/analiticos/tags', filtros) });
 }
 
+/** Quem entrou na IA de vendas e não chegou a um atendente — Analíticos · IA Comercial. */
+export function useAnaliticoIaComercial(filtros) {
+  return useQuery({ queryKey: ['analiticos', 'ia-comercial', filtros], queryFn: () => apiGet('/analiticos/ia-comercial', filtros) });
+}
+
 export function useAnaliticoHsm(filtros) {
   return useQuery({ queryKey: ['analiticos', 'hsm', filtros], queryFn: () => apiGet('/analiticos/hsm', filtros) });
 }
