@@ -123,19 +123,24 @@ function memoriaCR(dados) {
     + 'o último fechamento até o fim do período, nunca o dia corrente';
 }
 
-/** Ontem: o dia fechado mais recente, que é como este report é lido de manhã. */
+/**
+ * Ontem: o dia fechado mais recente, que é como este report é lido de manhã.
+ * Em hora local: com `toISOString()` (UTC), depois das 21h "ontem" virava hoje.
+ */
 function diaPadrao() {
   const d = new Date(Date.now() - 864e5);
-  return d.toISOString().slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export function SupExecutivo() {
-  // um DIA, não os 30 das outras telas: a meta do checkpoint é a média de um dia
+  // um DIA, não o mês das outras telas: a meta do checkpoint é a média de um dia
   // (as 6 últimas datas do mesmo dia da semana), então comparar com um período de
-  // vários dias somaria os entrantes de todos contra a régua de um só.
+  // vários dias somaria os entrantes de todos contra a régua de um só. Se a pessoa
+  // já escolheu um período em outra tela, ele vale aqui também.
   const dia = diaPadrao();
+  const padrao = usePeriodoPadrao({ padrao: { de: dia, ate: dia } });
   const { valores, definir, definirVarios, limpar, lista, temFiltro } = useFiltros({
-    de: dia, ate: dia, visao: 'indicadores',
+    de: padrao.de, ate: padrao.ate, visao: 'indicadores',
   });
   const periodoLongo = valores.de !== valores.ate;
 

@@ -8,6 +8,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { esquecerPeriodo } from '../components/SlicerBar';
 import { entrarComGoogle, firebaseConfigurado, observarSessao, sairDoGoogle, tokenAtual } from './firebase';
 
 const Ctx = createContext(null);
@@ -127,6 +128,7 @@ export function SessionProvider({ children }) {
         cancelarObservador = await observarSessao(async (fbUser) => {
           if (!ativo) return;
           if (!fbUser) {
+            esquecerPeriodo(); // saiu (aqui ou em outra aba): o período escolhido não sobrevive
             setUsuario(null);
             setCarregando(false);
             return;
@@ -165,6 +167,7 @@ export function SessionProvider({ children }) {
 
   const sair = useCallback(async () => {
     await sairDoGoogle().catch(() => {});
+    esquecerPeriodo(); // o período escolhido vale até o Sair (ver SlicerBar)
     setMotivoSaida(null);
     setUsuario(null);
     qc.clear();
