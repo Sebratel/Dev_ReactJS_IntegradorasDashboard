@@ -67,6 +67,13 @@ function TabelaAcompanhamento({ dados }) {
           bold: true,
           corFundo: (d) => escalaGradiente(d.entrantes, 0, maxEntrantes, CORES.goldLight, CORES.gold600),
         },
+        {
+          key: 'cr',
+          titulo: 'CR %',
+          fmt: (v) => (v === null || v === undefined ? '—' : pct(v, 2)),
+          bold: true,
+          title: 'Contact rate: entrantes acumulados ÷ base de clientes do último fechamento até o fim do período (nunca o dia corrente)',
+        },
         { key: 'meta', titulo: 'Meta', fmt: (v) => (v === null ? '—' : int(v)) },
         {
           key: 'desvioMeta',
@@ -103,19 +110,37 @@ function TabelaAcompanhamento({ dados }) {
   );
 }
 
-/** Ontem: o dia fechado mais recente, que é como este report é lido de manhã. */
+/**
+ * Memória de cálculo do CR %, na linha de explicação da tabela: a base é a mesma
+ * em todas as linhas, então aparece uma vez aqui e não repetida numa coluna.
+ */
+function memoriaCR(dados) {
+  const base = dados?.find((d) => d.baseClientes)?.baseClientes;
+  const data = dados?.find((d) => d.baseData)?.baseData;
+  if (!base || !data) return ' · CR %: sem base de clientes gravada até o fim do período';
+  // a data vem 'YYYY-MM-DD'; `new Date()` nela leria UTC e mostraria o dia anterior
+  return ` · CR % = entrantes ÷ base de clientes de ${data.split('-').reverse().join('/')} (${int(base)}), `
+    + 'o último fechamento até o fim do período, nunca o dia corrente';
+}
+
+/**
+ * Ontem: o dia fechado mais recente, que é como este report é lido de manhã.
+ * Em hora local: com `toISOString()` (UTC), depois das 21h "ontem" virava hoje.
+ */
 function diaPadrao() {
   const d = new Date(Date.now() - 864e5);
-  return d.toISOString().slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export function SupExecutivo() {
-  // um DIA, não os 30 das outras telas: a meta do checkpoint é a média de um dia
+  // um DIA, não o mês das outras telas: a meta do checkpoint é a média de um dia
   // (as 6 últimas datas do mesmo dia da semana), então comparar com um período de
-  // vários dias somaria os entrantes de todos contra a régua de um só.
+  // vários dias somaria os entrantes de todos contra a régua de um só. Se a pessoa
+  // já escolheu um período em outra tela, ele vale aqui também.
   const dia = diaPadrao();
+  const padrao = usePeriodoPadrao({ padrao: { de: dia, ate: dia } });
   const { valores, definir, definirVarios, limpar, lista, temFiltro } = useFiltros({
-    de: dia, ate: dia, visao: 'indicadores',
+    de: padrao.de, ate: padrao.ate, visao: 'indicadores',
   });
   const periodoLongo = valores.de !== valores.ate;
 
@@ -183,7 +208,8 @@ export function SupExecutivo() {
               + ' · NS Matrix conta a resposta em até 45s na ENTRADA da fila; NS Native, 25s de espera'
               + (periodoLongo
                 ? ' · ATENÇÃO: a meta é a média de UM dia (as 6 últimas do mesmo dia da semana), então com período de vários dias a coluna "% vs meta" não compara'
-                : ' · meta = média das 6 últimas datas do mesmo dia da semana')}
+                : ' · meta = média das 6 últimas datas do mesmo dia da semana')
+              + memoriaCR(acompanhamento.data)}
             actions={<BotaoInsights visual="sup-executivo:acompanhamento" titulo="Acompanhamento por Checkpoint" filtros={filtros} />}
             flush
           >

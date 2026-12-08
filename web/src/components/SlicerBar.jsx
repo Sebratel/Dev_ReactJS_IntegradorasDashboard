@@ -171,10 +171,18 @@ export function Filtro({ nome, opcoes = [], marcados = [], onChange }) {
 }
 
 const hoje = () => new Date();
-const iso = (d) => d.toISOString().slice(0, 10);
+/**
+ * Data ISO na hora LOCAL. Era `toISOString()`, que converte para UTC: depois das
+ * 21h (UTC-3) "hoje" virava amanhã. Com o período guardado entre telas, um "Hoje"
+ * escolhido à noite apontaria para o dia seguinte.
+ */
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const menosDias = (n) => new Date(Date.now() - n * 864e5);
+const inicioDoMes = () => iso(new Date(hoje().getFullYear(), hoje().getMonth(), 1));
 
 const PRESETS = [
+  { id: 'hoje', label: 'Hoje', de: () => iso(hoje()), ate: () => iso(hoje()) },
+  { id: 'ontem', label: 'Ontem', de: () => iso(menosDias(1)), ate: () => iso(menosDias(1)) },
   { id: '7d', label: 'Últimos 7 dias', de: () => iso(menosDias(6)), ate: () => iso(hoje()) },
   { id: '30d', label: 'Últimos 30 dias', de: () => iso(menosDias(29)), ate: () => iso(hoje()) },
   // 60 dias é o padrão desde 08/09/2026; o preset deixa voltar a ele com um clique
@@ -182,7 +190,7 @@ const PRESETS = [
   {
     id: 'mes',
     label: 'Este mês',
-    de: () => iso(new Date(hoje().getFullYear(), hoje().getMonth(), 1)),
+    de: inicioDoMes,
     ate: () => iso(hoje()),
   },
   {
@@ -192,6 +200,43 @@ const PRESETS = [
     ate: () => iso(new Date(hoje().getFullYear(), hoje().getMonth(), 0)),
   },
 ];
+
+/**
+ * PERÍODO ESCOLHIDO, compartilhado entre as telas.
+ *
+ * Quando a pessoa muda a data numa tela, a escolha vale para todas as outras até
+ * ela sair (botão Sair) ou fechar a aba. Fica no `sessionStorage`, que é da aba e
+ * some com ela; o Sair apaga na hora (`esquecerPeriodo`, chamado pela sessão).
+ *
+ * Guarda o ATALHO, não as datas, quando a escolha foi um atalho: "Últimos 30 dias"
+ * escolhido hoje continua sendo os últimos 30 dias amanhã. Datas digitadas e meses
+ * fechados ficam fixos.
+ *
+ * A URL continua mandando: um link com `de`/`ate` abre naquele período. A escolha
+ * só entra quando a URL não traz datas, no lugar do padrão da tela.
+ */
+const CHAVE_PERIODO = 'integradoras.periodo';
+
+export function gravarPeriodo(escolha) {
+  try { sessionStorage.setItem(CHAVE_PERIODO, JSON.stringify(escolha)); } catch { /* aba sem storage: vale só nesta tela */ }
+}
+
+export function esquecerPeriodo() {
+  try { sessionStorage.removeItem(CHAVE_PERIODO); } catch { /* idem */ }
+}
+
+/** `{ de, ate }` da escolha guardada, ou null se não houver escolha válida. */
+export function periodoEscolhido() {
+  let e = null;
+  try { e = JSON.parse(sessionStorage.getItem(CHAVE_PERIODO)); } catch { return null; }
+  if (!e) return null;
+  if (e.atalho) {
+    const p = PRESETS.find((x) => x.id === e.atalho);
+    return p ? { de: p.de(), ate: p.ate() } : null;
+  }
+  const valida = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+  return valida(e.de) && valida(e.ate) && e.de <= e.ate ? { de: e.de, ate: e.ate } : null;
+}
 
 /**
  * Período com presets — quase ninguém quer digitar data.
@@ -222,9 +267,28 @@ export function FiltroPeriodo({ de, ate, onChange, min = null }) {
       {aberto && (
         <div className="pop pop-periodo">
           <div className="datas">
-            <input type="date" value={de} min={min || undefined} max={ate} onChange={(e) => e.target.value && onChange(e.target.value, ate)} />
+            <input
+              type="date"
+              value={de}
+              min={min || undefined}
+              max={ate}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                gravarPeriodo({ de: e.target.value, ate });
+                onChange(e.target.value, ate);
+              }}
+            />
             <span>até</span>
-            <input type="date" value={ate} min={de} onChange={(e) => onChange(de, e.target.value)} />
+            <input
+              type="date"
+              value={ate}
+              min={de}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                gravarPeriodo({ de, ate: e.target.value });
+                onChange(de, e.target.value);
+              }}
+            />
           </div>
           <div className="presets">
             {PRESETS.map((p) => (
@@ -232,7 +296,11 @@ export function FiltroPeriodo({ de, ate, onChange, min = null }) {
                 key={p.id}
                 type="button"
                 className={de === noPiso(p.de(), min) && ate === p.ate() ? 'on' : ''}
-                onClick={() => { onChange(noPiso(p.de(), min), p.ate()); setAberto(false); }}
+                onClick={() => {
+                  gravarPeriodo({ atalho: p.id });
+                  onChange(noPiso(p.de(), min), p.ate());
+                  setAberto(false);
+                }}
               >
                 {p.label}
               </button>
@@ -245,23 +313,23 @@ export function FiltroPeriodo({ de, ate, onChange, min = null }) {
 }
 
 /**
- * Período com que a tela abre.
+ * Período com que a tela abre, quando a URL não traz datas.
  *
- * Vem do servidor (`/meta` → `periodo.padraoDias`), definido em Configurações →
- * Datas. Era uma constante de 30 dias aqui, e isso tornava a configuração
- * decorativa: o admin salvava 90 dias, o servidor passava a aceitar 90, e as
- * telas continuavam pedindo 30 porque mandavam `de`/`ate` explícitos calculados
- * deste lado.
+ * 1. A escolha que a pessoa já fez em qualquer tela nesta sessão (`periodoEscolhido`).
+ * 2. Sem escolha, o `padrao` da tela. Para quase todas é o MÊS ATUAL (do dia 1 a
+ *    hoje); Quartis e Report Executivo passam o deles (último mês fechado e ontem).
  *
- * Os 30 dias seguem como valor de fábrica para a primeira renderização, antes de
- * `/meta` responder — é o mesmo padrão de `params.js`, então na configuração de
- * fábrica nada pisca.
+ * O "Período padrão (dias)" de Configurações não define mais a abertura das telas:
+ * ele segue valendo só para chamadas à API sem datas.
+ *
+ * Sem `useMemo`: a escolha mora fora do React e precisa ser relida a cada
+ * renderização. O `useFiltros` compara pelo conteúdo, não pela identidade.
  */
-export function usePeriodoPadrao({ geral = false } = {}) {
+export function usePeriodoPadrao({ geral = false, padrao = null } = {}) {
   const { data: meta } = useMeta();
-  const dias = meta?.periodo?.padraoDias || 30;
   const piso = geral ? (meta?.periodo?.inicioGeral || INICIO_GERAL) : null;
-  return useMemo(() => ({ de: noPiso(iso(menosDias(dias - 1)), piso), ate: iso(hoje()) }), [dias, piso]);
+  const base = periodoEscolhido() || padrao || { de: inicioDoMes(), ate: iso(hoje()) };
+  return { de: noPiso(base.de, piso), ate: base.ate };
 }
 
 /**

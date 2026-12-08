@@ -186,6 +186,12 @@ export function Capa() {
                 do mesmo dia da semana, então descreve <b>um dia</b> — período de vários dias soma os
                 entrantes contra a régua de um só, e a tela avisa quando isso acontece.
               </p>
+              <p>
+                <b>CR % (contact rate)</b> = entrantes acumulados ÷ base de clientes. A base é o
+                último fechamento diário gravado até o fim do período, nunca o dia corrente: no mês
+                fechado, a do último dia do mês; no mês em andamento, a de ontem. Os filtros mudam
+                só os entrantes; a base é sempre a base total.
+              </p>
 
               <p><b>TMA e TME não são a mesma conta nas duas plataformas</b></p>
               <ul>

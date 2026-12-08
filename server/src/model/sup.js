@@ -343,14 +343,52 @@ async function metaPorCheckpoint(filtros) {
   return meta;
 }
 
+/** 'YYYY-MM-DD' na hora local do processo (TZ=America/Sao_Paulo), sem passar por UTC. */
+const diaLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/**
+ * Base de clientes do CONTACT RATE: o último fechamento diário gravado até o fim
+ * do período, nunca o dia corrente.
+ *
+ * A fonte é a mesma base de clientes dos dashboards de manutenção e comercial e
+ * dos fluxos do n8n: `DB_Applicattion.Autentication_Contracts_Daily`, uma foto por
+ * dia (gravada por volta das 23:50) com o total de contratos por cidade, bairro e
+ * site. A base do dia é a soma de `total` na data.
+ *
+ * Por que o último fechamento e não a média do período: no mês fechado, a base é a
+ * do último dia do mês; no mês em andamento, a de ontem (D-1). Com uma regra só, o
+ * CR acumulado chega ao último dia do mês com o mesmo valor do mês fechado, sem
+ * degrau na virada. "Último disponível", e não "exatamente D-1", porque a carga
+ * já falhou alguns dias (04 a 12/03 e 21 a 24/05/2026) e o CR não pode sumir por isso.
+ */
+export async function baseClientes(filtros) {
+  // `ate` é exclusivo; o dia corrente nunca entra, mesmo se a foto dele já existir
+  const hoje = diaLocal(new Date());
+  const limite = filtros.ate < hoje ? filtros.ate : hoje;
+  const { rows } = await maria(
+    `select date(b.date) dia, sum(b.total) clientes
+       from DB_Applicattion.Autentication_Contracts_Daily b
+       join (select date(max(date)) dia
+               from DB_Applicattion.Autentication_Contracts_Daily
+              where date < ?) u
+         on b.date >= u.dia and b.date < u.dia + interval 1 day
+      group by date(b.date)`,
+    [`${limite} 00:00:00`],
+  );
+  const r = rows[0];
+  if (!r || !Number(r.clientes)) return null;
+  return { data: String(r.dia).slice(0, 10), clientes: Number(r.clientes) };
+}
+
 /** Tabela ACOMPANHAMENTO INDICADORES do Report Executivo. */
 export async function acompanhamento(filtros) {
-  const [m, n, meta, eventos, atendentes] = await Promise.all([
+  const [m, n, meta, eventos, atendentes, base] = await Promise.all([
     matrixPorCheckpoint(filtros),
     nativePorCheckpoint(filtros),
     metaPorCheckpoint(filtros),
     massivas(filtros),
     atendentesPorCheckpoint(filtros),
+    baseClientes(filtros),
   ]);
 
   const porHoraM = new Map(m.map((r) => [r.hora, r]));
@@ -393,6 +431,13 @@ export async function acompanhamento(filtros) {
       tmaNativeSeg: rn.tma_seg === null || rn.tma_seg === undefined ? null : Math.round(num(rn.tma_seg)),
       tmeNativeSeg: rn.tme_seg === null || rn.tme_seg === undefined ? null : Math.round(num(rn.tme_seg)),
       entrantes,
+      /**
+       * CONTACT RATE: entrantes acumulados ÷ base de clientes (ver `baseClientes`).
+       * Os filtros da tela mudam só o numerador; a base é sempre a base total.
+       */
+      cr: base ? entrantes / base.clientes : null,
+      baseClientes: base ? base.clientes : null,
+      baseData: base ? base.data : null,
       meta: metaHora === null ? null : Math.round(metaHora),
       desvioMeta: metaHora ? (entrantes - metaHora) / metaHora : null,
       ns45,

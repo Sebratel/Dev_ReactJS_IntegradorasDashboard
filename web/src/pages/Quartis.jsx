@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuartis, useQuartisFiltros } from '../api';
 import { CORES, CORES_QUARTIL, corDoTexto } from '../components/charts';
-import { Filtro, useFiltros } from '../components/SlicerBar';
+import { Filtro, gravarPeriodo, usePeriodoPadrao, useFiltros } from '../components/SlicerBar';
 import { Erro, Loading, useExportavel, Vazio, Visual } from '../components/ui';
 import { hmsSeg, int, pct } from '../format';
 
@@ -114,7 +114,7 @@ function PeriodoQuartis({ de, ate, onChange }) {
                   key={m.de}
                   type="button"
                   className={mesMarcado?.de === m.de ? 'on' : ''}
-                  onClick={() => { onChange(m.de, m.ate); setAberto(false); }}
+                  onClick={() => { gravarPeriodo({ de: m.de, ate: m.ate }); onChange(m.de, m.ate); setAberto(false); }}
                 >
                   {m.label}
                 </button>
@@ -122,9 +122,9 @@ function PeriodoQuartis({ de, ate, onChange }) {
             </div>
           ) : (
             <div className="datas">
-              <input type="date" value={de} min={piso} max={ate} onChange={(e) => e.target.value && onChange(e.target.value, ate)} />
+              <input type="date" value={de} min={piso} max={ate} onChange={(e) => { if (!e.target.value) return; gravarPeriodo({ de: e.target.value, ate }); onChange(e.target.value, ate); }} />
               <span>até</span>
-              <input type="date" value={ate} min={de} onChange={(e) => e.target.value && onChange(de, e.target.value)} />
+              <input type="date" value={ate} min={de} onChange={(e) => { if (!e.target.value) return; gravarPeriodo({ de, ate: e.target.value }); onChange(de, e.target.value); }} />
             </div>
           )}
         </div>
@@ -288,15 +288,17 @@ function MatrizQuartis({ indicadores, colaboradores: brutos }) {
 }
 
 export function Quartis() {
-  // abre no último mês fechado (DN-12)
+  // abre no último mês fechado (DN-12), a menos que a pessoa já tenha escolhido um
+  // período em outra tela nesta sessão: aí a escolha dela vale aqui também
   const ultimoMes = useMemo(() => mesesFechados()[0] || {
     de: isoLocal(new Date(new Date().getFullYear(), new Date().getMonth(), 1)),
     ate: isoLocal(new Date()),
   }, []);
+  const abertura = usePeriodoPadrao({ padrao: ultimoMes });
   // a área define quem entra no ranking; abre no Suporte Técnico (DN-02, DN-11)
   const { valores, definir, definirVarios, limpar, lista, temFiltro } = useFiltros({
-    de: ultimoMes.de,
-    ate: ultimoMes.ate,
+    de: abertura.de,
+    ate: abertura.ate,
     area: AREA_PADRAO,
     pergunta: PERGUNTA_PADRAO,
     ativoReceptivo: AT_REC_PADRAO,

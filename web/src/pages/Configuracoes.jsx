@@ -582,7 +582,7 @@ function AbaDatas() {
         <div>
           <b>Em vigor</b>
           <span>
-            abre com {estado?.padraoDias} dias · máximo {estado?.maxDias} dias
+            API sem datas usa {estado?.padraoDias} dias · máximo {estado?.maxDias} dias
             {' '}({estado?.origem === 'tela' ? 'definido na tela' : 'semente do .env'})
           </span>
         </div>
@@ -636,7 +636,9 @@ function AbaDatas() {
 
       <ul className="cfg-legenda">
         <li>
-          <b>Período padrão</b> é o que a tela abre quando ninguém escolheu data. <b>Janela
+          As telas abrem no <b>mês atual</b> (Quartis no último mês fechado, Report Executivo em
+          ontem), e o período que a pessoa escolher vale para todas as telas até ela sair.
+          O <b>período padrão</b> daqui vale só para chamadas à API sem datas. <b>Janela
           máxima</b> é o teto do que se pode pedir — inclusive digitando na URL.
         </li>
         <li>
