@@ -71,6 +71,13 @@ services:
       ALLOWED_DOMAIN: ${ALLOWED_DOMAIN:-sebratel.com.br}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
 
+      # ---- só pelo HUBBI (ver README) ----
+      # Vazias, nada muda. HUB_APP_ID aceita lista separada por vírgula.
+      HUB_SSO_SECRET: ${HUB_SSO_SECRET:-}
+      HUB_APP_ID: ${HUB_APP_ID:-}
+      HUB_ONLY: ${HUB_ONLY:-false}
+      HUB_URL: ${HUB_URL:-https://bi.sebratel.net.br}
+
       # ---- provedor de IA (botão "Insights" nos gráficos) ----
       # Opcional, e melhor cadastrar pela tela Configurações -> Provedor de IA:
       # lá a chave fica cifrada no volume e troca sem reiniciar.

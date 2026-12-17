@@ -126,6 +126,39 @@ Sem esse usuário a aba abre em modo leitura. O histórico de alterações fica 
 
 Saúde do serviço: `GET /api/geral/health`.
 
+### Só pelo HUBBI (`HUB_ONLY`)
+
+O painel pode exigir que a entrada seja feita **pelo HUBBI**
+(`https://bi.sebratel.net.br`) — mesmo modelo dos sistemas que já só abrem pelo
+Hub Apps. O HUBBI abre a URL do cartão com `?sso_token=<jwt>` (HS256, 5 min,
+uso único); o painel confere o token em `POST /api/auth/hub` e o troca por uma
+sessão própria de 8 h, guardada no `sessionStorage` da aba. Papel e telas
+continuam vindo do cadastro deste painel, pelo e-mail.
+
+| Variável | O quê |
+|---|---|
+| `HUB_SSO_SECRET` | O **mesmo** valor do `HUBBI_SSO_SECRET` do HUBBI (32+ caracteres). |
+| `HUB_APP_ID` | Ids dos cartões do HUBBI que abrem este painel, separados por vírgula. Hoje: `MZvJ2FUQlrdrO7PDz4mP` (/analiticos) e `5565caa0-5c1c-4b5d-9d0d-acdb6a356432` (/capa). |
+| `HUB_ONLY` | `true` para recusar qualquer outro login. Só vale com as duas acima. |
+| `HUB_URL` | Opcional. Link do botão "Abrir o HUBBI" (padrão `https://bi.sebratel.net.br`). |
+
+Com `HUB_ONLY=true`:
+
+- o login com Google é recusado **no servidor** (403 `HUB_ONLY`), inclusive
+  sessões abertas antes — **sem exceção** para admin, power user ou `ADMIN_EMAILS`;
+- `AUTH_ENABLED=false` e a falta de `FIREBASE_PROJECT_ID` deixam de abrir o painel;
+- quem abre a URL direto (ou cola o link numa aba nova) vê a tela
+  **"Acesse pelo HUBBI"**;
+- a porta de emergência é `HUB_ONLY=false` + redeploy.
+
+Com `HUB_SSO_SECRET` e `HUB_APP_ID` preenchidos o servidor também envia
+`Content-Security-Policy: frame-ancestors 'self' https://bi.sebratel.net.br
+http://186.219.134.246:3011` (3011 = staging do HUBBI). **Sem as variáveis HUB_\*
+nada muda**: nem login, nem cabeçalho. `HUB_ONLY=true` sem o segredo é ignorado,
+com aviso no log de boot.
+
+Testes do servidor: `cd server && npm test`.
+
 ## Desempenho
 
 O recorte de datas configura o **pedido**, não uma carga — não há ETL aqui, as
