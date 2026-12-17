@@ -18,6 +18,17 @@ for (const candidate of [
 
 const num = (v, d) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
 
+/**
+ * Entrada pelo HUBBI: só existe com o segredo E pelo menos um id de cartão.
+ * `HUB_APP_ID` é uma LISTA separada por vírgula — um painel pode ter vários
+ * cartões no HUBBI (este tem /analiticos e /capa). `HUB_ONLY=true` sem os dois
+ * é ignorado (com aviso no boot), para um erro de configuração não trancar todo
+ * mundo para fora.
+ */
+const hubAppIds = String(process.env.HUB_APP_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
+const hubSso = Boolean(process.env.HUB_SSO_SECRET && hubAppIds.length);
+const hubOnly = hubSso && String(process.env.HUB_ONLY || '').trim().toLowerCase() === 'true';
+
 export const config = {
   port: num(process.env.PORT, 8080),
   publicDir: process.env.PUBLIC_DIR || path.resolve(__dirname, '../public'),
@@ -83,11 +94,28 @@ export const config = {
    * projeto Firebase for criado, e o dashboard continua abrindo até então.
    */
   auth: {
-    habilitado: process.env.AUTH_ENABLED !== undefined
+    // HUB_ONLY força o login: AUTH_ENABLED=false (ou a falta de
+    // FIREBASE_PROJECT_ID) não pode abrir o que o HUB_ONLY fechou.
+    habilitado: hubOnly || (process.env.AUTH_ENABLED !== undefined
       ? String(process.env.AUTH_ENABLED).toLowerCase() !== 'false'
-      : !!process.env.FIREBASE_PROJECT_ID,
-    firebaseProjectId: process.env.FIREBASE_PROJECT_ID || '',
+      : !!process.env.FIREBASE_PROJECT_ID),
+    // com HUB_ONLY o projeto Firebase nem sai do servidor: não há botão do Google
+    firebaseProjectId: hubOnly ? '' : (process.env.FIREBASE_PROJECT_ID || ''),
     dominio: (process.env.ALLOWED_DOMAIN || 'sebratel.com.br').toLowerCase(),
+  },
+
+  /**
+   * Entrada pelo HUBBI. Ver `auth/hubSso.js`.
+   *
+   * Com HUB_ONLY não há exceção: nem ADMIN_EMAILS, nem power user, nem login
+   * com Google. A porta de emergência é HUB_ONLY=false + redeploy.
+   */
+  hub: {
+    segredo: process.env.HUB_SSO_SECRET || '',
+    appIds: hubAppIds,
+    sso: hubSso,
+    only: hubOnly,
+    url: process.env.HUB_URL || 'https://bi.sebratel.net.br',
   },
 
   // Onde ficam papéis, permissões por tela, parâmetros e a chave de IA cifrada.
