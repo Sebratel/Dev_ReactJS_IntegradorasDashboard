@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { encerrarSessao } from './auth/session.jsx';
-import { tokenAtual } from './auth/firebase';
+import { ehSessaoHub, limparSessaoHub, tokenDaSessao } from './auth/hub';
 
 /** Monta a querystring ignorando o que está vazio. */
 export function buildQuery(params) {
@@ -24,8 +24,10 @@ export function buildQuery(params) {
  * transformaria um token vencido em cache (coisa normal) em logout.
  */
 export async function apiFetch(url, opcoes = {}) {
+  let usado = null;
   const comToken = async (forcar) => {
-    const token = await tokenAtual(forcar).catch(() => null);
+    const token = await tokenDaSessao(forcar).catch(() => null);
+    usado = token;
     return fetch(url, {
       ...opcoes,
       headers: {
@@ -36,6 +38,21 @@ export async function apiFetch(url, opcoes = {}) {
   };
 
   let resp = await comToken(false);
+  // HUB_ONLY é fim de sessão, não "sem permissão": volta à tela do HUBBI, sem laço
+  if (resp.status === 403) {
+    const corpo = await resp.clone().json().catch(() => null);
+    if (corpo?.code === 'HUB_ONLY') {
+      limparSessaoHub();
+      encerrarSessao('hub_only', `${url} recusou: só pelo HUBBI`);
+    }
+    return resp;
+  }
+  // a sessão do HUBBI não se renova: 401 com ela é fim, sem segunda tentativa
+  if (resp.status === 401 && ehSessaoHub(usado)) {
+    limparSessaoHub();
+    encerrarSessao('expirada', `${url} devolveu 401 com a sessão do HUBBI`);
+    return resp;
+  }
   if (resp.status === 401) {
     resp = await comToken(true);
     if (resp.status === 401) {

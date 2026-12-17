@@ -15,7 +15,12 @@ function MarcaGoogle() {
 }
 
 export default function LoginPage() {
-  const { config, entrar, carregando, motivoSaida, erro: erroSessao } = useSession();
+  const {
+    config, entrar, carregando, motivoSaida, erro: erroSessao, erroHub,
+  } = useSession();
+  // HUB_ONLY: nenhum botão de login, só o caminho para o HUBBI
+  const hubOnly = Boolean(config?.hubOnly);
+  const hubUrl = config?.hubUrl || 'https://bi.sebratel.net.br';
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState(null);
 
@@ -79,9 +84,48 @@ export default function LoginPage() {
           <div className={`login-card${erro ? ' tremer' : ''}`}>
             <header>
               <span className="etiqueta">Relatórios Integradoras</span>
-              <h1>Acessar o dashboard</h1>
-              <p>Entre com a sua conta Google corporativa. As telas liberadas dependem da sua permissão.</p>
+              <h1>{hubOnly ? 'Acesse pelo HUBBI' : 'Acessar o dashboard'}</h1>
+              <p>
+                {hubOnly
+                  ? 'Este painel abre só pelo HUBBI, com a sua conta corporativa. As telas liberadas dependem da sua permissão.'
+                  : 'Entre com a sua conta Google corporativa. As telas liberadas dependem da sua permissão.'}
+              </p>
             </header>
+
+            {hubOnly ? (
+              <>
+                {(erroHub || motivoSaida) && (
+                  <div className="login-expirou">
+                    <Icone nome="relogio" tamanho={15} />
+                    <span>{erroHub || 'Sua sessão expirou. Abra o painel de novo pelo HUBBI.'}</span>
+                  </div>
+                )}
+
+                <div className="login-aviso">
+                  <div className="icone"><Icone nome="cadeado" tamanho={17} /></div>
+                  <div>
+                    <p>Entrada exclusiva pelo <b>HUBBI</b></p>
+                    <span>Abra o HUBBI e clique no cartão deste painel.</span>
+                  </div>
+                </div>
+
+                {erroSessao && (
+                  <div className="banner error" role="alert"><Icone nome="alerta" tamanho={14} /> {erroSessao}</div>
+                )}
+
+                {/* _top: dentro do quadro do HUBBI, recarrega o próprio HUBBI em vez de abri-lo dentro dele */}
+                <a
+                  className="botao-google"
+                  href={hubUrl}
+                  target="_top"
+                  rel="noopener"
+                  style={{ textDecoration: 'none', justifyContent: 'center' }}
+                >
+                  Abrir o HUBBI
+                </a>
+              </>
+            ) : (
+              <>
 
             {motivoSaida === 'expirada' && !erro && (
               <div className="login-expirou">
@@ -124,6 +168,8 @@ export default function LoginPage() {
               </span>
               {ocupado ? 'Autenticando…' : 'Entrar com Google'}
             </button>
+              </>
+            )}
 
             <p className="login-rodape">
               Problemas para acessar? Fale com <a href="mailto:intel@sebratel.com.br">intel@sebratel.com.br</a>
