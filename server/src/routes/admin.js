@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { config } from '../config.js';
 import { exigirAuth } from '../auth/middleware.js';
+import { conferirTokenHub, emitirSessao } from '../auth/hubSso.js';
 import {
   definirPapel, definirPowerUser, definirTela, definirTelasDoEmail,
   listarTelas, listarUsuarios, matrizDeAcesso, papelDe, removerUsuario, telasDoUsuario,
@@ -27,7 +28,33 @@ admin.get('/auth/config', (req, res) => {
     habilitado: config.auth.habilitado,
     projectId: config.auth.firebaseProjectId,
     dominio: config.auth.dominio,
+    // entrada pelo HUBBI: o front decide entre o botão do Google e a tela
+    // "Acesse pelo HUBBI". Nem o segredo nem os ids de cartão saem daqui.
+    hubSso: config.hub.sso,
+    hubOnly: config.hub.only,
+    hubUrl: config.hub.url,
   });
+});
+
+/**
+ * Troca o `sso_token` do HUBBI pela sessão própria do painel. Público por
+ * definição: é a porta de entrada. Toda a conferência (algoritmo, assinatura,
+ * validade, cartão, domínio, uso único) está em `auth/hubSso.js`.
+ */
+admin.post('/auth/hub', (req, res) => {
+  if (!config.hub.sso) return res.status(404).json({ error: 'Entrada pelo HUBBI desligada.' });
+  let quem;
+  try {
+    quem = conferirTokenHub(req.body?.token, { segredo: config.hub.segredo, appIds: config.hub.appIds });
+  } catch (e) {
+    console.warn(`[auth] ${e.message}`);
+    return res.status(401).json({ error: 'Link do HUBBI inválido ou vencido. Abra o painel de novo pelo HUBBI.' });
+  }
+  if (config.auth.dominio && !quem.email.endsWith(`@${config.auth.dominio}`)) {
+    return res.status(403).json({ error: `Acesso restrito a contas @${config.auth.dominio}.` });
+  }
+  const sessao = emitirSessao(quem, { segredo: config.hub.segredo });
+  return res.json({ ...sessao, usuario: { email: quem.email, nome: quem.nome } });
 });
 
 /** Quem sou eu: papel efetivo + telas que posso abrir. */
@@ -39,6 +66,7 @@ admin.get('/me', exigirAuth(), (req, res) => {
     papel: req.usuario.papel,
     powerUser: !!req.usuario.powerUser,
     telas: telasDoUsuario(req.usuario),
+    via: req.usuario.via || null,
   });
 });
 

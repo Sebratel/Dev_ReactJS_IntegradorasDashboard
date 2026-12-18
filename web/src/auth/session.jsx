@@ -10,6 +10,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useQueryClient } from '@tanstack/react-query';
 import { esquecerPeriodo } from '../components/SlicerBar';
 import { entrarComGoogle, firebaseConfigurado, observarSessao, sairDoGoogle, tokenAtual } from './firebase';
+import {
+  definirSomenteHub, ehSessaoHub, erroEntradaHub, iniciarEntradaHub, lerSessaoHub, limparSessaoHub, tokenDaSessao,
+} from './hub';
 
 const Ctx = createContext(null);
 
@@ -28,10 +31,15 @@ export function encerrarSessao(motivo = 'expirada', detalhe = null) {
 }
 
 async function buscarMe() {
-  const token = await tokenAtual();
+  const token = await tokenDaSessao();
   const res = await fetch('/api/me', {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
+  if (res.status === 401 && ehSessaoHub(token)) {
+    // sessão do HUBBI não se renova: venceu, só reabrindo pelo HUBBI
+    limparSessaoHub();
+    return null;
+  }
   if (res.status === 401) {
     /**
      * Uma tentativa com token renovado à força antes de desistir. O 401 aqui pode
@@ -47,6 +55,11 @@ async function buscarMe() {
   }
   if (res.status === 403) {
     const corpo = await res.json().catch(() => ({}));
+    if (corpo.code === 'HUB_ONLY') {
+      // o servidor só aceita quem vem do HUBBI: volta à tela "Acesse pelo HUBBI"
+      limparSessaoHub();
+      return null;
+    }
     const err = new Error(corpo.error || 'Sua conta não tem acesso a este dashboard.');
     err.semAcesso = true;
     throw err;
@@ -56,7 +69,7 @@ async function buscarMe() {
 }
 
 export function SessionProvider({ children }) {
-  const [config, setConfig] = useState(null);   // { habilitado, projectId, dominio }
+  const [config, setConfig] = useState(null);   // { habilitado, projectId, dominio, hubSso, hubOnly, hubUrl }
   const [usuario, setUsuario] = useState(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState(null);
@@ -91,6 +104,9 @@ export function SessionProvider({ children }) {
       let cfg = null;
       try {
         cfg = await fetch('/api/auth/config').then((r) => r.json());
+        definirSomenteHub(cfg.hubOnly);
+        // troca o ?sso_token= do HUBBI (se houver) antes de decidir quem está logado
+        if (cfg.hubSso) await iniciarEntradaHub();
         if (!ativo) return;
         setConfig(cfg);
       } catch {
@@ -106,6 +122,24 @@ export function SessionProvider({ children }) {
       if (!cfg.habilitado) {
         setUsuario({ email: 'dev@local', nome: 'Modo sem autenticação', papel: 'admin', powerUser: true, telas: null });
         setCarregando(false);
+        return;
+      }
+
+      /**
+       * Entrada pelo HUBBI. Com HUB_ONLY é o ÚNICO caminho: sem a sessão do HUBBI
+       * nesta aba, a tela é a de "Acesse pelo HUBBI" e o Firebase nem é
+       * consultado. Sem HUB_ONLY, a sessão do HUBBI (se houver) vale no lugar do
+       * login com Google.
+       */
+      if (cfg.hubOnly || lerSessaoHub()) {
+        try {
+          const me = lerSessaoHub() ? await buscarMe() : null;
+          if (ativo) setUsuario(me);
+        } catch (e) {
+          if (ativo) setErro(e.message);
+        } finally {
+          if (ativo) setCarregando(false);
+        }
         return;
       }
 
@@ -155,6 +189,7 @@ export function SessionProvider({ children }) {
   }, []);
 
   const entrar = useCallback(async () => {
+    if (config?.hubOnly) throw new Error('Acesse pelo HUBBI.');
     if (!config?.dominio) throw new Error('Configuração de login não carregada.');
     await entrarComGoogle(config.dominio);
     const me = await buscarMe();
@@ -166,6 +201,7 @@ export function SessionProvider({ children }) {
   }, [config]);
 
   const sair = useCallback(async () => {
+    limparSessaoHub();
     await sairDoGoogle().catch(() => {});
     esquecerPeriodo(); // o período escolhido vale até o Sair (ver SlicerBar)
     setMotivoSaida(null);
@@ -179,6 +215,7 @@ export function SessionProvider({ children }) {
     carregando,
     erro,
     motivoSaida,
+    erroHub: erroEntradaHub(),
     entrar,
     sair,
     ehAdmin: usuario?.papel === 'admin',
