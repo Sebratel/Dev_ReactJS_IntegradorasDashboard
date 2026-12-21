@@ -216,6 +216,8 @@ export function SessionProvider({ children }) {
     erro,
     motivoSaida,
     erroHub: erroEntradaHub(),
+    // o painel de telão ajusta a dica do link copiado: com HUB_ONLY ele não abre sozinho
+    hubOnly: !!config?.hubOnly,
     entrar,
     sair,
     ehAdmin: usuario?.papel === 'admin',

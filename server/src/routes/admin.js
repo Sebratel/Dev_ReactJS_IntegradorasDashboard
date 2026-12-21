@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { config } from '../config.js';
 import { exigirAuth } from '../auth/middleware.js';
-import { conferirTokenHub, emitirSessao } from '../auth/hubSso.js';
+import { conferirTokenHub, emitirSessao, renovarSessao } from '../auth/hubSso.js';
 import {
   definirPapel, definirPowerUser, definirTela, definirTelasDoEmail,
   listarTelas, listarUsuarios, matrizDeAcesso, papelDe, removerUsuario, telasDoUsuario,
@@ -56,6 +56,29 @@ admin.post('/auth/hub', (req, res) => {
   }
   const sessao = emitirSessao(quem, { segredo: config.hub.segredo });
   return res.json({ ...sessao, usuario: { email: quem.email, nome: quem.nome } });
+});
+
+/**
+ * Renova a sessão do HUBBI antes de vencer — é o que mantém o telão de pé.
+ *
+ * Passa pelo `exigirAuth`, então só renova sessão VÁLIDA (vencida não ressuscita)
+ * e o domínio é conferido de novo. Duas recusas a mais:
+ *  - quem não tem mais nenhuma tela liberada não ganha mais 8 h;
+ *  - passado o teto de 30 dias desde a entrada, só o HUBBI abre de novo.
+ * O front trata a recusa como "deixa a sessão atual vencer", nunca como logout.
+ */
+admin.post('/auth/hub/renovar', exigirAuth(), (req, res) => {
+  if (!config.hub.sso) return res.status(404).json({ error: 'Entrada pelo HUBBI desligada.' });
+  if (req.usuario.via !== 'hub') return res.status(400).json({ error: 'Só a sessão aberta pelo HUBBI se renova aqui.' });
+  if (!telasDoUsuario(req.usuario).length) {
+    return res.status(403).json({ error: 'Nenhuma tela está liberada para você. A sessão não foi estendida.' });
+  }
+  const token = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
+  const nova = renovarSessao(token, { segredo: config.hub.segredo });
+  if (!nova) {
+    return res.status(401).json({ error: 'A sessão aberta pelo HUBBI chegou ao limite de 30 dias. Abra o painel de novo pelo HUBBI.' });
+  }
+  return res.json(nova);
 });
 
 /** Quem sou eu: papel efetivo + telas que posso abrir. */

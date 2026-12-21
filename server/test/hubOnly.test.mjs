@@ -97,3 +97,20 @@ test('sessão adulterada é 401', async () => {
   const r = await app.chamar('/api/me', { token: `${s.token.slice(0, -2)}xx` });
   assert.equal(r.status, 401);
 });
+
+test('renovar: a sessão do HUBBI vira outra, válida, e a antiga segue até vencer', async () => {
+  const s = await entrar();
+  const r = await app.chamar('/api/auth/hub/renovar', { metodo: 'POST', token: s.token });
+  assert.equal(r.status, 200, JSON.stringify(r.corpo));
+  assert.match(r.corpo.token, /^inh1\./);
+  assert.ok(r.corpo.expiraEm >= s.expiraEm);
+  assert.ok(r.corpo.limiteEm > Date.now() + 29 * 24 * 3600 * 1000);
+  assert.equal((await app.chamar('/api/me', { token: r.corpo.token })).status, 200);
+});
+
+test('renovar sem sessão, com sessão adulterada ou com o token cru do HUBBI = 401', async () => {
+  assert.equal((await app.chamar('/api/auth/hub/renovar', { metodo: 'POST' })).status, 401);
+  const s = await entrar();
+  assert.equal((await app.chamar('/api/auth/hub/renovar', { metodo: 'POST', token: `${s.token}x` })).status, 401);
+  assert.equal((await app.chamar('/api/auth/hub/renovar', { metodo: 'POST', token: tokenHubbi() })).status, 403);
+});
