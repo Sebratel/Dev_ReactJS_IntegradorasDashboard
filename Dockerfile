@@ -64,7 +64,8 @@ COPY --from=web /app/web/dist ./public
 # gravada fica ilegível junto com o .secret que a protegia.
 RUN mkdir -p /app/data && chown -R app:app /app/data
 ENV ACCESS_PATH=/app/data/access.json \
-    PARAMS_PATH=/app/data/params.json
+    PARAMS_PATH=/app/data/params.json \
+    PAINEL_TIMES_PATH=/app/data/painel-times.json
 
 USER app
 EXPOSE 8091

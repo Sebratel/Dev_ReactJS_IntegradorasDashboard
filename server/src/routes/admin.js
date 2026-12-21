@@ -12,6 +12,7 @@ import { estado as estadoIA, listarModelos, remover as removerIA, salvar as salv
 import { MODELO_PADRAO, ROTULO_TIPO, TIPOS } from '../ia/provedor.js';
 import { listarVisuais } from '../ia/visuais.js';
 import { listar as listarPesos, salvar as salvarPesos } from '../model/pesos.js';
+import { arquivarTime, listarTimes, salvarTime } from '../model/painelTimes.js';
 
 export const admin = Router();
 
@@ -176,6 +177,33 @@ admin.post('/params/restaurar', exigirAuth({ minPapel: 'admin' }), (req, res) =>
   console.log(`[params] ${req.usuario.email}: voltou para a semente do .env`);
   res.json({ ...depois, cache: estatisticasCache() });
 });
+
+// ------------------------------------------------- times do painel (telão)
+/**
+ * O PADRÃO de cada time (filas, serviços, regras e metas) é do admin. Quem não
+ * é admin personaliza para si na própria tela, pela URL, sem passar por aqui.
+ * Gravar limpa o cache: senão o telão mostraria o recorte antigo por até 45 s
+ * e pareceria que salvar não pegou.
+ */
+admin.get('/painel/times', exigirAuth({ minPapel: 'admin' }), (req, res) => {
+  res.json({ times: listarTimes({ comArquivados: true }) });
+});
+
+const gravarTime = (fn) => (req, res) => {
+  try {
+    const time = fn(req);
+    limparCache();
+    console.log(`[painel] ${req.usuario.email}: time ${time.id}${time.arquivado ? ' arquivado' : ' gravado'}`);
+    res.json({ time });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+};
+
+admin.post('/painel/times', exigirAuth({ minPapel: 'admin' }), gravarTime((req) => salvarTime({ ...(req.body || {}), id: undefined }, req.usuario.email)));
+admin.put('/painel/times/:id', exigirAuth({ minPapel: 'admin' }), gravarTime((req) => salvarTime({ ...(req.body || {}), id: req.params.id }, req.usuario.email)));
+// arquivar, não apagar: some da tela e volta pelo mesmo caminho com `arquivado: false`
+admin.post('/painel/times/:id/arquivar', exigirAuth({ minPapel: 'admin' }), gravarTime((req) => arquivarTime(req.params.id, req.usuario.email, req.body?.arquivado !== false)));
 
 /** Botão de atualizar da barra do topo. */
 admin.post('/cache/limpar', exigirAuth(), (req, res) => {

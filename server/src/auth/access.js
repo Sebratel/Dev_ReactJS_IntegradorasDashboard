@@ -53,6 +53,8 @@ export const TELAS = [
    * repetiam objetivo, fontes e contato.
    */
   { id: 'capa', relatorio: 'Capa', curto: 'Capa', label: 'Capa', rota: '/capa', descricao: 'Objetivo do dashboard, canais atendidos, estado das bases e como ler os indicadores' },
+  // Painel de atendimento por time (telão), herdado do Grafana de vendas
+  { id: 'painel-atendimento', relatorio: 'Painel', curto: 'Painel', label: 'Painel de atendimento', rota: '/painel', descricao: 'Telão por time: atendimentos, TME e TMA do MatrixGO e do Native, com filas e regras configuráveis' },
   // GERAL — Relatórios Detalhados Integradoras
   { id: 'geral-matrix', relatorio: 'Geral', curto: 'Matrix', label: 'Geral · Matrix', rota: '/geral/matrix', descricao: 'Indicadores do MatrixGO: atendimentos, TMA e TME médios, faixas de espera' },
   { id: 'geral-csat-matrix', relatorio: 'Geral', curto: 'CSAT Matrix', label: 'Geral · CSAT Matrix', rota: '/geral/csat-matrix', descricao: 'Pesquisa de satisfação e adesão do MatrixGO' },

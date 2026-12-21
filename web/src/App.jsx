@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { useAtualizarAgora, useHealth, useMeta } from './api';
 import { useSession } from './auth/session.jsx';
 import LoginPage from './auth/LoginPage.jsx';
@@ -13,6 +13,7 @@ import { SupExecutivo } from './pages/SupExecutivo';
 import { SupMatrix, SupNative } from './pages/SupPlataforma';
 import { AnaliticoAtendimento, AnaliticoCx, AnaliticoHsm, AnaliticoIaComercial, AnaliticoTags } from './pages/Analiticos';
 import Configuracoes from './pages/Configuracoes';
+import { Painel } from './pages/Painel';
 import { Loading } from './components/ui';
 import { Icone } from './components/Icone';
 import { dataBr, haQuanto, horaBr, labelDataHora } from './format';
@@ -46,6 +47,19 @@ const RELATORIOS = [
     titulo: 'Atendimento ao Cliente · Suporte Técnico',
     paginas: [
       { path: '/capa', label: 'Capa', tela: 'capa', fim: true },
+    ],
+  },
+  /**
+   * Painel de atendimento por time — a tela de telão, herdada do Grafana de
+   * vendas (21/12/2026). Fica logo depois da Capa porque é a que os times
+   * deixam aberta o dia inteiro.
+   */
+  {
+    id: 'painel',
+    label: 'Painel',
+    titulo: 'Painel de atendimento por time',
+    paginas: [
+      { path: '/painel', label: 'Painel de atendimento', tela: 'painel-atendimento', fim: true },
     ],
   },
   {
@@ -90,6 +104,7 @@ const RELATORIOS = [
 
 const ROTAS = [
   { path: '/capa', tela: 'capa', el: <Capa /> },
+  { path: '/painel', tela: 'painel-atendimento', el: <Painel /> },
   { path: '/geral/matrix', tela: 'geral-matrix', el: <Matrix /> },
   { path: '/geral/csat-matrix', tela: 'geral-csat-matrix', el: <CsatMatrix /> },
   { path: '/geral/native', tela: 'geral-native', el: <Native /> },
@@ -289,6 +304,7 @@ function SemAcesso() {
 
 export default function App() {
   const { pathname } = useLocation();
+  const [busca] = useSearchParams();
   const { usuario, carregando, podeVer, ehAdmin } = useSession();
 
   if (carregando) {
@@ -310,6 +326,11 @@ export default function App() {
     : { id: 'vazio', titulo: 'Sem telas liberadas', paginas: [] };
 
   const inicial = relatorios[0]?.paginas[0]?.path || (ehAdmin ? '/configuracoes' : null);
+
+  // modo telão: só o painel, sem o cabeçalho e a navegação do sistema
+  if (pathname === '/painel' && busca.get('tv') === '1') {
+    return podeVer('painel-atendimento') ? <Painel /> : <SemAcesso />;
+  }
 
   return (
     <>
