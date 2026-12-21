@@ -6,6 +6,8 @@ import * as produtividade from '../model/produtividade.js';
 import * as quartis from '../model/quartis.js';
 import * as sup from '../model/sup.js';
 import * as analiticos from '../model/analiticos.js';
+import * as painel from '../model/painel.js';
+import { listarTimes } from '../model/painelTimes.js';
 import { fontes } from '../model/fontes.js';
 import { filtrosDaQuery } from '../core/pedido.js';
 import { comCache, estatisticasCache } from '../core/cache.js';
@@ -121,6 +123,13 @@ geral.get('/analiticos/hsm/falhas', ...rota('analiticos/hsm/falhas', (req) => an
 geral.get('/analiticos/disparos', ...rota('analiticos/disparos', (req) => analiticos.disparos(filtrosDaQuery(req)), { tela: 'analiticos-hsm' }));
 // idem: a lista de opções serve às três telas de analíticos
 geral.get('/analiticos/filtros', ...rota('analiticos/filtros', (req) => analiticos.filtrosDisponiveis(filtrosDaQuery(req))));
+
+// painel de atendimento por time (telão): os times, os dados de um time e as
+// opções do editor. A personalização da pessoa vai na querystring, então entra
+// na chave do cache sem nada extra.
+geral.get('/painel/times', ...rota('painel/times', () => ({ times: listarTimes() }), { tela: 'painel-atendimento', cache: false }));
+geral.get('/painel', ...rota('painel', (req) => painel.painel(req), { tela: 'painel-atendimento' }));
+geral.get('/painel/opcoes', ...rota('painel/opcoes', () => painel.opcoes(), { tela: 'painel-atendimento' }));
 
 /**
  * Leitura de um visual por IA.

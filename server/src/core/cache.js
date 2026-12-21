@@ -51,6 +51,10 @@ const TTL_POR_ROTA = {
   'produtividade/elleven': 600000,
   'sup/acompanhamento': 300000,       // 5 min
   'analiticos/atendimento': 300000,
+  // o telão pede a cada minuto: 45 s deixa vários telões do mesmo time na mesma
+  // consulta sem atrasar o número mais do que a própria cadência da tela
+  painel: 45000,
+  'painel/opcoes': 600000,
 };
 
 const mapa = new Map(); // Map itera na ordem de inserção: dá LRU sem estrutura extra
