@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import {
   _limparUsados, conferirSessao, conferirTokenHub, emitirSessao, ehSessaoHub, listaDeIds,
+  renovarSessao, SESSAO_MAX_S,
 } from '../src/auth/hubSso.js';
 import {
   CARTAO_ANALITICOS, CARTAO_CAPA, SEGREDO, assinar, tokenHubbi,
@@ -108,9 +109,11 @@ test('sessão emitida volta como via hub; token do HUBBI não serve como sessão
   const { token, expiraEm } = emitirSessao({ email: 'fulano@sebratel.com.br', nome: 'Fulano' }, { segredo: SEGREDO });
   assert.ok(ehSessaoHub(token));
   assert.ok(expiraEm > Date.now() + 7 * 3600 * 1000);
-  assert.deepEqual(conferirSessao(token, { segredo: SEGREDO }), {
-    email: 'fulano@sebratel.com.br', nome: 'Fulano', foto: null, via: 'hub',
+  const s = conferirSessao(token, { segredo: SEGREDO });
+  assert.deepEqual({ ...s, ini: undefined }, {
+    email: 'fulano@sebratel.com.br', nome: 'Fulano', foto: null, via: 'hub', ini: undefined,
   });
+  assert.ok(Number.isFinite(s.ini), 'a sessão carrega o instante da entrada pelo HUBBI');
   assert.equal(conferirSessao(tokenHubbi(), { segredo: SEGREDO }), null);
 });
 
@@ -129,4 +132,56 @@ test('sessão vencida, adulterada ou de outro segredo é recusada', () => {
 
   // um JWT do HUBBI com o prefixo trocado também não
   assert.equal(conferirSessao(`inh1.${assinar({ email: 'a@sebratel.com.br', via: 'hub', exp: agora + 60 }).split('.')[1]}.x`, { segredo: SEGREDO }), null);
+});
+
+// ---- renovação (telão) ------------------------------------------------------
+const quem = { email: 'fulano@sebratel.com.br', nome: 'Fulano' };
+
+test('renovar devolve sessão nova, mais longa, com a MESMA entrada (ini)', () => {
+  const agora = Math.floor(Date.now() / 1000);
+  const primeira = emitirSessao(quem, { segredo: SEGREDO, agora: agora - 5 * 3600 });
+  const nova = renovarSessao(primeira.token, { segredo: SEGREDO, agora });
+  assert.ok(nova && ehSessaoHub(nova.token));
+  assert.ok(nova.expiraEm > primeira.expiraEm);
+  assert.equal(conferirSessao(nova.token, { segredo: SEGREDO, agora }).ini, agora - 5 * 3600);
+});
+
+test('sessão vencida não se renova (renovar não ressuscita)', () => {
+  const agora = Math.floor(Date.now() / 1000);
+  const velha = emitirSessao(quem, { segredo: SEGREDO, agora: agora - 9 * 3600 });
+  assert.equal(renovarSessao(velha.token, { segredo: SEGREDO, agora }), null);
+});
+
+test('renovações sucessivas param no teto de 30 dias desde a entrada', () => {
+  const t0 = Math.floor(Date.now() / 1000) - SESSAO_MAX_S + 3 * 3600; // entrou há 29 dias e 21 h
+  let atual = emitirSessao(quem, { segredo: SEGREDO, agora: t0 });
+  let agora = t0;
+  let renovacoes = 0;
+  // de 4 em 4 horas, como o telão faz; nunca passa do teto
+  for (;;) {
+    agora += 4 * 3600;
+    if (agora > t0 + SESSAO_MAX_S + 3600) break;
+    const nova = renovarSessao(atual.token, { segredo: SEGREDO, agora: Math.min(agora, Math.floor(atual.expiraEm / 1000) - 1) });
+    if (!nova) break;
+    assert.ok(nova.expiraEm <= (t0 + SESSAO_MAX_S) * 1000, 'a sessão nunca passa do teto');
+    atual = nova;
+    renovacoes += 1;
+  }
+  assert.ok(renovacoes >= 1);
+  assert.equal(atual.expiraEm, (t0 + SESSAO_MAX_S) * 1000);
+  assert.equal(renovarSessao(atual.token, { segredo: SEGREDO, agora: t0 + SESSAO_MAX_S - 30 }), null);
+});
+
+test('sessão emitida antes do teto existir (sem ini) conta do próprio iat', () => {
+  const agora = Math.floor(Date.now() / 1000);
+  const { token } = emitirSessao(quem, { segredo: SEGREDO, agora: agora - 3600 });
+  const [pre, corpo] = token.split('.');
+  const c = JSON.parse(Buffer.from(corpo, 'base64url').toString());
+  delete c.ini;
+  const corpoSemIni = Buffer.from(JSON.stringify(c)).toString('base64url');
+  const chave = createHmac('sha256', SEGREDO).update('integradoras-dashboard:sessao-hubbi:v1').digest();
+  const sig = createHmac('sha256', chave).update(`${pre}.${corpoSemIni}`).digest('base64url');
+  const antiga = `${pre}.${corpoSemIni}.${sig}`;
+  assert.equal(conferirSessao(antiga, { segredo: SEGREDO, agora }).ini, agora - 3600);
+  assert.ok(renovarSessao(antiga, { segredo: SEGREDO, agora }));
 });

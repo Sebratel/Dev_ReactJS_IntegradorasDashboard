@@ -45,12 +45,72 @@ let somenteHub = false;
 export function definirSomenteHub(v) { somenteHub = !!v; }
 
 /**
+ * Renovação da sessão do HUBBI (21/12/2026) — o que mantém o telão de pé.
+ *
+ * A sessão dura 8 h; quando falta menos da metade, a próxima requisição troca
+ * a sessão por uma nova antes de sair. O telão pede dado a cada minuto e as
+ * outras telas a cada 2, então qualquer aba aberta se renova sozinha. O teto
+ * de 30 dias desde a entrada pelo HUBBI fica no servidor.
+ *
+ * Renovar é OTIMIZAÇÃO: se falhar, a sessão atual continua valendo até o fim.
+ * Quem decide que a sessão acabou é o 401 de verdade, nunca esta função.
+ *  - recusa do servidor (teto, sem telas): para de tentar nesta aba;
+ *  - falha de rede: tenta de novo, no máximo uma vez por minuto.
+ */
+const RENOVAR_QUANDO_FALTAR_MS = 4 * 60 * 60 * 1000;
+const INTERVALO_TENTATIVA_MS = 60 * 1000;
+let renovando = null;
+let recusada = false;
+let ultimaTentativa = 0;
+
+async function renovarSeFaltarPouco(hub) {
+  if (recusada || hub.expiraEm - Date.now() > RENOVAR_QUANDO_FALTAR_MS) return;
+  if (!renovando) {
+    if (Date.now() - ultimaTentativa < INTERVALO_TENTATIVA_MS) return;
+    ultimaTentativa = Date.now();
+    renovando = (async () => {
+      try {
+        const r = await fetch('/api/auth/hub/renovar', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${hub.token}` },
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && ehSessaoHub(d.token) && d.expiraEm > hub.expiraEm) {
+          gravarSessaoHub({ token: d.token, expiraEm: d.expiraEm, limiteEm: d.limiteEm });
+        } else if (r.ok || (r.status >= 400 && r.status < 500)) {
+          // `ok` sem ganho de prazo = já no teto: insistir não estende nada
+          recusada = true;
+          console.warn('[hubbi] renovação recusada:', d.error || r.status);
+        }
+      } catch {
+        /* rede: a sessão atual segue valendo; tenta de novo depois */
+      } finally {
+        renovando = null;
+      }
+    })();
+  }
+  await renovando;
+}
+
+/**
+ * Para o telão avisar antes de cair: quando a sessão do HUBBI desta aba vence e
+ * se a renovação já foi recusada (teto de 30 dias). Null fora da sessão do HUBBI.
+ */
+export function estadoSessaoHub() {
+  const hub = lerSessaoHub();
+  return hub ? { expiraEm: hub.expiraEm, recusada } : null;
+}
+
+/**
  * Token para a requisição atual: a sessão do HUBBI tem precedência; sem ela,
  * o ID token do Firebase (login com Google), a não ser com HUB_ONLY.
  */
 export async function tokenDaSessao(forcar = false) {
   const hub = lerSessaoHub();
-  if (hub) return hub.token;
+  if (hub) {
+    await renovarSeFaltarPouco(hub);
+    return (lerSessaoHub() || hub).token;
+  }
   if (somenteHub) return null;
   return tokenDoFirebase(forcar);
 }
@@ -82,6 +142,7 @@ export function iniciarEntradaHub() {
         return;
       }
       gravarSessaoHub({ token: d.token, expiraEm: d.expiraEm });
+      recusada = false;
     } catch {
       erroEntrada = 'Não foi possível falar com o servidor para entrar pelo HUBBI.';
     }

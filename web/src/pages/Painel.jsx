@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiAdmin, usePainel, usePainelTimes } from '../api';
 import { useSession } from '../auth/session.jsx';
+import { estadoSessaoHub } from '../auth/hub';
 import { CORES, ComboChart } from '../components/charts';
 import { FiltroPeriodo } from '../components/SlicerBar';
 import { Tabela } from '../components/tables';
@@ -224,7 +225,7 @@ function FaixaCanal({ nome, bloco, periodo, metas, estatistica, extra = null, un
 
 export function Painel() {
   const [params, setParams] = useSearchParams();
-  const { ehAdmin } = useSession();
+  const { ehAdmin, hubOnly } = useSession();
   const qc = useQueryClient();
   const agora = useAgora();
   const [personalizar, setPersonalizar] = useState(false);
@@ -359,6 +360,16 @@ export function Painel() {
             {d?.ultimo?.native && <>Native até <b>{horaBr(d.ultimo.native)}</b></>}
             {painel.isFetching && <span className="spin tv-girando"><Icone nome="atualizar" tamanho={13} /></span>}
           </span>
+          {(() => {
+            // a renovação foi recusada (teto de 30 dias): avisa antes de cair, com a hora
+            const sessao = estadoSessaoHub();
+            if (!sessao?.recusada) return null;
+            return (
+              <span className="tv-aviso" title="A sessão aberta pelo HUBBI chegou ao limite de 30 dias">
+                <Icone nome="alerta" tamanho={13} /> Sessão vence às {horaBr(new Date(sessao.expiraEm))} · abra de novo pelo HUBBI
+              </span>
+            );
+          })()}
           <span className="tv-relogio">{dois(agora.getHours())}:{dois(agora.getMinutes())}</span>
           <button type="button" className="tv-sair" onClick={sairTelao} title="Sair do modo telão">
             <Icone nome="fechar" tamanho={14} /> Sair
@@ -386,7 +397,14 @@ export function Painel() {
           )}
           <VisoesSalvas params={params} aplicar={(qs) => setParams(new URLSearchParams(qs))} />
           <span className="empurra" />
-          <button type="button" className="btn-painel" onClick={copiarLink} title="Link com o time, as filas e as regras atuais, já em modo telão">
+          <button
+            type="button"
+            className="btn-painel"
+            onClick={copiarLink}
+            title={hubOnly
+              ? 'Link com o time, as filas e as regras atuais. A entrada é só pelo HUBBI: num computador novo, abra o painel pelo cartão do HUBBI e cole o link na mesma aba, ou use Modo telão.'
+              : 'Link com o time, as filas e as regras atuais, já em modo telão'}
+          >
             {copiado ? <><Icone nome="ok" tamanho={13} /> Copiado</> : 'Copiar link do telão'}
           </button>
           <button type="button" className="btn-painel principal" onClick={entrarTelao} title="Tela cheia, letras grandes, atualiza sozinho a cada minuto">

@@ -25,6 +25,16 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 export const DOMINIO_HUB = 'sebratel.com.br';
 export const SESSAO_PREFIXO = 'inh1';
 const SESSAO_TTL_S = 8 * 60 * 60;
+/**
+ * Teto da RENOVAÇÃO, contado da entrada pelo HUBBI (21/12/2026).
+ *
+ * A sessão de 8 h derrubava o telão no meio do dia. Agora ela desliza: enquanto
+ * a tela está aberta e pedindo dado, o front troca a sessão por outra antes de
+ * vencer (`POST /api/auth/hub/renovar`). Sem teto, uma sessão vazada viveria para
+ * sempre — e este painel não fica sabendo se a pessoa perdeu o cartão no HUBBI.
+ * Com 30 dias, o telão pede uma entrada nova pelo HUBBI uma vez por mês.
+ */
+export const SESSAO_MAX_S = 30 * 24 * 60 * 60;
 const EMISSOR = 'hubbi';
 
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
@@ -129,16 +139,22 @@ function chaveSessao(segredo) {
 
 export const ehSessaoHub = (token) => typeof token === 'string' && token.startsWith(`${SESSAO_PREFIXO}.`);
 
-export function emitirSessao({ email, nome }, { segredo, agora = Math.floor(Date.now() / 1000) }) {
+/**
+ * `ini` é o instante da entrada pelo HUBBI e atravessa as renovações intacto: é
+ * dele que se conta o teto. Sessão nova (vinda do token do HUBBI) começa agora.
+ */
+export function emitirSessao({ email, nome, ini }, { segredo, agora = Math.floor(Date.now() / 1000) }) {
+  const inicio = Number.isFinite(ini) ? ini : agora;
   const corpo = b64url(JSON.stringify({
-    email, nome, via: 'hub', iat: agora, exp: agora + SESSAO_TTL_S,
+    email, nome, via: 'hub', ini: inicio, iat: agora, exp: Math.min(agora + SESSAO_TTL_S, inicio + SESSAO_MAX_S),
   }));
   const base = `${SESSAO_PREFIXO}.${corpo}`;
   const sig = b64url(createHmac('sha256', chaveSessao(segredo)).update(base).digest());
-  return { token: `${base}.${sig}`, expiraEm: (agora + SESSAO_TTL_S) * 1000 };
+  const exp = Math.min(agora + SESSAO_TTL_S, inicio + SESSAO_MAX_S);
+  return { token: `${base}.${sig}`, expiraEm: exp * 1000, limiteEm: (inicio + SESSAO_MAX_S) * 1000 };
 }
 
-/** Devolve `{ email, nome, foto, via: 'hub' }` ou null. */
+/** Devolve `{ email, nome, foto, via: 'hub', ini }` ou null. */
 export function conferirSessao(token, { segredo, agora = Math.floor(Date.now() / 1000) }) {
   if (!segredo || !ehSessaoHub(token)) return null;
   const partes = token.split('.');
@@ -150,5 +166,19 @@ export function conferirSessao(token, { segredo, agora = Math.floor(Date.now() /
   if (!c || c.via !== 'hub' || !Number.isFinite(c.exp) || c.exp <= agora) return null;
   const email = String(c.email || '').toLowerCase();
   if (!email.endsWith(`@${DOMINIO_HUB}`)) return null;
-  return { email, nome: c.nome || email, foto: null, via: 'hub' };
+  // sessão emitida antes do teto existir não tem `ini`: conta do `iat` dela
+  const ini = Number.isFinite(c.ini) ? c.ini : c.iat;
+  return { email, nome: c.nome || email, foto: null, via: 'hub', ini };
+}
+
+/**
+ * Troca uma sessão válida por outra, com o mesmo `ini`. Null quando a sessão
+ * não vale ou quando o teto acabou — aí só uma entrada nova pelo HUBBI resolve.
+ */
+export function renovarSessao(token, { segredo, agora = Math.floor(Date.now() / 1000) }) {
+  const s = conferirSessao(token, { segredo, agora });
+  if (!s || !Number.isFinite(s.ini)) return null;
+  // menos de 1 minuto de teto não vale um token novo: deixa vencer e pede o HUBBI
+  if (s.ini + SESSAO_MAX_S - agora < 60) return null;
+  return emitirSessao(s, { segredo, agora });
 }
