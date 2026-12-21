@@ -315,3 +315,39 @@ export function useQuartisFiltros(periodo) {
     staleTime: 5 * 60000,
   });
 }
+
+/* ------------------------------------------------ painel por time (telão) */
+
+/** Times em uso. Curto no cache: o admin pode ter acabado de criar um. */
+export function usePainelTimes() {
+  return useQuery({ queryKey: ['painel', 'times'], queryFn: () => apiGet('/painel/times'), staleTime: 30000 });
+}
+
+/**
+ * Dados do painel de um time. Recarrega sozinho a cada minuto — é tela de
+ * telão, ninguém vai clicar em atualizar. O servidor segura 45 s em cache, então
+ * dez telões do mesmo time fazem uma consulta só.
+ */
+export function usePainel(filtros, { ativo = true } = {}) {
+  return useQuery({
+    queryKey: ['painel', 'dados', filtros],
+    queryFn: () => apiGet('/painel', filtros),
+    enabled: ativo && !!filtros.time,
+    refetchInterval: 60000,
+    refetchIntervalInBackground: true,
+    // enquanto a personalização recalcula, o telão segura o número anterior em
+    // vez de piscar o "carregando" — mas só do MESMO time, senão mostraria o
+    // número de outro time sob o nome novo
+    placeholderData: (anterior, consulta) => (consulta?.queryKey?.[2]?.time === filtros.time ? anterior : undefined),
+  });
+}
+
+/** Serviços e filas dos últimos 60 dias, com volume — só quando o editor abre. */
+export function usePainelOpcoes(ativo) {
+  return useQuery({
+    queryKey: ['painel', 'opcoes'],
+    queryFn: () => apiGet('/painel/opcoes'),
+    enabled: !!ativo,
+    staleTime: 10 * 60000,
+  });
+}

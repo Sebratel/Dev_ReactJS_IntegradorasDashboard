@@ -13,10 +13,35 @@ terceiro grupo, **Analíticos**, que não vem de Power BI.
 | **GERAL** (`/geral/*`) | Capa, Matrix, CSAT Matrix, Native, CSAT Native, Produtividade, Quartis |
 | **SUP** (`/sup/*`) | Capa, Matrix, Native, Report Executivo |
 | **Analíticos** (`/analiticos/*`) | Atendimento, Mensagens HSM, CX Pós-Instalação |
+| **Painel** (`/painel`) | Painel de atendimento por time — a tela de telão |
 
 GERAL e SUP têm telas de mesmo nome (Capa, Matrix, Native) — daí o alternador de
 relatório na barra do topo, e daí o id de tela do controle de acesso ser
 prefixado pelo relatório.
+
+### Painel de atendimento por time (`/painel`)
+
+Substitui o painel do Grafana `integrating_communication_channels_vendas` e vale
+para qualquer time. Cada time (cadastro em `painel-times.json`, no volume
+`/app/data`) diz quais **serviços do MatrixGO** e **filas do Native** são dele,
+as **regras** do que conta como atendimento e, opcionalmente, **metas** de
+TME/TMA. Times de partida: Vendas Receptivo (igual ao Grafana) e três de
+Backoffice (Vendas Interna, Vendas Externa, Troca de Endereço).
+
+- **Admin** muda o padrão do time em *Personalizar → Salvar no time*, cria
+  (*Criar time novo*) ou arquiva (não apaga).
+- **Qualquer pessoa** troca filas e regras para si em *Personalizar → Aplicar só
+  para mim*: vai na URL, então o link copiado leva tudo. *Minhas visões* guarda
+  atalhos neste navegador.
+- **Telão**: `?tv=1` (botão *Modo telão* ou *Copiar link do telão*) esconde o
+  cabeçalho, aumenta as letras e recarrega a cada minuto. Sem datas na URL o
+  painel mostra **hoje** e vira o dia sozinho. Janela máxima: 31 dias.
+
+Regras (padrão = Grafana): MatrixGO só receptivos, 1 por protocolo (olhando o
+histórico inteiro do protocolo), sem protocolos iniciados por ativo, só
+finalizados, contado pela chegada do cliente; Native com recebidas e
+efetuadas, sem excluir nada; TME/TMA em média. Contagem, TME, TMA, ranking e
+série saem do mesmo recorte — no Grafana cada painel tinha o seu.
 
 ## Estrutura
 
