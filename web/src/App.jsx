@@ -24,10 +24,10 @@ import { dataBr, haQuanto, horaBr, labelDataHora } from './format';
  * diferente). Daí o alternador de relatório: cada um mantém os nomes que o time
  * já conhece, sem "Matrix" repetido na mesma barra.
  *
- * O alternador fica dentro da faixa de navegação (ver `Navegacao`), e não numa
- * faixa própria, porque altura é o recurso escasso: uma terceira faixa sai direto
- * da área útil dos visuais, e em 1366x768 isso já aperta. Ordem das abas = ordem
- * de leitura do `pages.json` de cada relatório.
+ * Na navegação (ver `Navegacao`) cada relatório com várias telas é um menu, na
+ * mesma faixa de 36px: altura é o recurso escasso, e uma faixa a mais sairia
+ * direto da área útil dos visuais. Ordem das telas = ordem de leitura do
+ * `pages.json` de cada relatório.
  *
  * O `tela` de cada página é o id do ACL (ver `server/src/auth/access.js`): é por
  * ele que a navegação esconde o que a pessoa não pode abrir. Esconder o item NÃO
@@ -226,55 +226,90 @@ function Topbar({ relatorio }) {
 }
 
 /**
- * Navegação numa faixa só, alinhada à esquerda, como no painel da Manutenção:
+ * Navegação no padrão da casca (skill padrao-frontend-dashboards): UMA faixa de
+ * 36px, tudo em maiúsculas com sublinhado vinho, Capa primeiro e Configurações à
+ * direita.
  *
- *   CAPA │ [Geral | Suporte | Analíticos] │ MATRIX  CSAT MATRIX  NATIVE …   ⚙ CONFIGURAÇÕES
+ *   CAPA   PAINEL   GERAL ▾   SUPORTE ▾   ANALÍTICOS ▾            ⚙ CONFIGURAÇÕES
  *
- * Os três relatórios continuam separados — dois deles têm telas de mesmo nome —,
- * mas o alternador virou um controle segmentado dentro da navegação em vez de uma
- * faixa escura própria. A faixa custava 40px de altura útil em toda tela.
+ * Relatório de uma tela só (Capa, Painel) é aba simples; relatório com várias
+ * telas abre um menu com elas. Até 21/12/2026 era um alternador segmentado
+ * (Geral | Suporte | Analíticos) seguido das abas do relatório aberto na mesma
+ * faixa: dois estilos lado a lado, e a faixa mudava de forma a cada relatório. O
+ * menu mantém os 36px (nenhuma faixa extra sai da área dos visuais); o preço é
+ * trocar de tela dentro do relatório em 2 cliques, e o título do topo
+ * ("Analíticos · Tags") diz onde a pessoa está.
  *
- * Relatório sem tela liberada já saiu da lista antes de chegar aqui; com um
- * relatório só, o alternador some e sobram as telas dele.
+ * Com UM relatório liberado não há o que escolher: as telas dele viram abas.
  */
 function Navegacao({ relatorio, relatorios }) {
   const { ehAdmin } = useSession();
-  const capa = relatorios.find((r) => r.id === 'capa');
-  const outros = relatorios.filter((r) => r.id !== 'capa');
-  const telas = relatorio.id !== 'capa' && relatorio.paginas.length > 1 ? relatorio.paginas : [];
+  const { pathname } = useLocation();
+  const [aberto, setAberto] = useState(null);
+  const ref = useRef(null);
+
+  // fecha ao navegar, ao clicar fora e no Esc
+  useEffect(() => { setAberto(null); }, [pathname]);
+  useEffect(() => {
+    if (!aberto) return undefined;
+    const fora = (e) => { if (ref.current && !ref.current.contains(e.target)) setAberto(null); };
+    const esc = (e) => { if (e.key === 'Escape') setAberto(null); };
+    document.addEventListener('mousedown', fora);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', fora);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [aberto]);
 
   if (!relatorios.length && !ehAdmin) return null;
 
-  return (
-    <nav className="pagenav" aria-label="Telas do painel">
-      {capa && (
-        <NavLink to={capa.paginas[0].path} className={({ isActive }) => (isActive ? 'active' : '')}>
-          {capa.label}
-        </NavLink>
-      )}
+  const classeAba = ({ isActive }) => (isActive ? 'active' : '');
+  const soUm = relatorios.length === 1;
+  const itens = soUm
+    ? relatorios[0].paginas.map((p) => ({ tipo: 'aba', p }))
+    : relatorios.map((r) => (r.paginas.length > 1 ? { tipo: 'menu', r } : { tipo: 'aba', p: r.paginas[0], r }));
 
-      {outros.length > 1 && (
-        <span className="relatorios" role="group" aria-label="Relatório">
-          {outros.map((r) => (
-            <NavLink
-              key={r.id}
-              to={r.paginas[0]?.path || `/${r.id}`}
-              className={r.id === relatorio.id ? 'on' : ''}
-              aria-current={r.id === relatorio.id ? 'true' : undefined}
+  return (
+    <nav className="pagenav" aria-label="Telas do painel" ref={ref}>
+      {itens.map((it) => {
+        if (it.tipo === 'aba') {
+          return (
+            <NavLink key={it.p.path} to={it.p.path} end={it.p.fim} className={classeAba} title={it.r?.titulo}>
+              {it.r && it.r.paginas.length === 1 ? it.r.label : it.p.label}
+            </NavLink>
+          );
+        }
+        const { r } = it;
+        const ativo = r.id === relatorio.id;
+        const estaAberto = aberto === r.id;
+        return (
+          <div key={r.id} className={`navmenu${ativo ? ' active' : ''}${estaAberto ? ' aberto' : ''}`}>
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={estaAberto}
+              aria-current={ativo ? 'true' : undefined}
               title={r.titulo}
+              onClick={() => setAberto(estaAberto ? null : r.id)}
+              // com um menu aberto, passar o mouse em outro troca de menu, como numa barra de menus
+              onMouseEnter={() => { if (aberto && !estaAberto) setAberto(r.id); }}
             >
               {r.label}
-            </NavLink>
-          ))}
-        </span>
-      )}
-
-      {telas.length > 0 && <span className="divisor" aria-hidden="true" />}
-      {telas.map((p) => (
-        <NavLink key={p.path} to={p.path} end={p.fim} className={({ isActive }) => (isActive ? 'active' : '')}>
-          {p.label}
-        </NavLink>
-      ))}
+              <Icone nome="baixo" tamanho={12} />
+            </button>
+            {estaAberto && (
+              <div className="navmenu-pop" role="menu" aria-label={r.label}>
+                {r.paginas.map((p) => (
+                  <NavLink key={p.path} to={p.path} end={p.fim} role="menuitem" className={classeAba}>
+                    {p.label}
+                  </NavLink>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
 
       {!relatorios.length && (
         <span className="pagenav-vazio">Nenhuma tela está liberada para você.</span>

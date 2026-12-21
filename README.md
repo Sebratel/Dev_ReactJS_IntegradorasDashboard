@@ -15,9 +15,10 @@ terceiro grupo, **Analíticos**, que não vem de Power BI.
 | **Analíticos** (`/analiticos/*`) | Atendimento, Mensagens HSM, CX Pós-Instalação |
 | **Painel** (`/painel`) | Painel de atendimento por time — a tela de telão |
 
-GERAL e SUP têm telas de mesmo nome (Capa, Matrix, Native) — daí o alternador de
-relatório na barra do topo, e daí o id de tela do controle de acesso ser
-prefixado pelo relatório.
+GERAL e SUP têm telas de mesmo nome (Capa, Matrix, Native) — daí cada relatório
+com várias telas ser um menu na navegação (`CAPA  PAINEL  GERAL ▾  SUPORTE ▾
+ANALÍTICOS ▾`, faixa única no padrão da casca), e daí o id de tela do controle
+de acesso ser prefixado pelo relatório.
 
 ### Painel de atendimento por time (`/painel`)
 
