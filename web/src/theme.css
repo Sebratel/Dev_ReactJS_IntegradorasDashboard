@@ -40,10 +40,8 @@
 
   /* alturas do "cromo" — a área útil dos gráficos é calculada a partir daqui */
   --h-topbar: 52px;
-  /* A faixa escura dos relatórios (40px) saiu em 17/11/2026: o alternador
-     Geral / Suporte / Analíticos agora mora dentro da navegação (`.pagenav
-     .relatorios`), como no painel da Manutenção. O cromo é topo + navegação +
-     filtros, e os 40px voltaram para os visuais. */
+  /* Uma faixa de navegação só (relatórios com várias telas viram menu, ver
+     `.navmenu`). O cromo é topo + navegação + filtros. */
   --h-nav: 36px;
   --h-filtros: 50px;
   --gap: 10px;
@@ -154,10 +152,11 @@ body {
 
 /* --------------------------------------------------------- navegação */
 /*
- * Uma faixa só, alinhada à esquerda, como no painel da Manutenção:
- *   CAPA │ [Geral | Suporte | Analíticos] │ telas do relatório …  ⚙ CONFIGURAÇÕES
- * O alternador de relatório é um controle segmentado DENTRO desta faixa — antes
- * era uma faixa escura própria de 40px, centralizada.
+ * Padrão da casca: uma faixa só, maiúsculas, sublinhado vinho.
+ *   CAPA   PAINEL   GERAL ▾   SUPORTE ▾   ANALÍTICOS ▾        ⚙ CONFIGURAÇÕES
+ * Relatório com várias telas é um menu (`.navmenu`). Sem `overflow-x`: com cinco
+ * itens a faixa cabe em qualquer tela de desktop, e a rolagem horizontal
+ * recortaria o menu aberto.
  */
 .pagenav {
   background: var(--pbi-white);
@@ -166,20 +165,20 @@ body {
   gap: 2px;
   padding: 0 10px;
   border-bottom: 1px solid var(--pbi-borda);
-  overflow-x: auto;
-  scrollbar-width: none;
   position: sticky;
   top: var(--h-topbar);
   z-index: 39;
 }
-.pagenav::-webkit-scrollbar { display: none; }
 
-.pagenav > a {
+.pagenav > a,
+.navmenu > button {
   padding: 0 13px;
   height: var(--h-nav);
   display: flex;
   align-items: center;
+  gap: 5px;
   flex: none;
+  font: inherit;
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.4px;
@@ -187,49 +186,60 @@ body {
   text-decoration: none;
   text-transform: uppercase;
   white-space: nowrap;
+  background: none;
+  border: 0;
   border-bottom: 2px solid transparent;
+  cursor: pointer;
   transition: color 0.12s ease, border-color 0.12s ease;
 }
-.pagenav > a:hover { color: var(--pbi-ink); background: var(--pbi-hover); }
-.pagenav > a.active {
+.pagenav > a:hover,
+.navmenu > button:hover { color: var(--pbi-ink); background: var(--pbi-hover); }
+.pagenav > a.active,
+.navmenu.active > button {
   color: var(--pbi-primary);
   border-bottom-color: var(--pbi-primary);
   background: none;
 }
 .pagenav > a.a-direita { margin-left: auto; }
+.pagenav > a:focus-visible,
+.navmenu > button:focus-visible { outline: 2px solid var(--pbi-primary); outline-offset: -2px; }
 
-/* alternador de relatório: segmentado de cantos retos, no padrão do `.seg.claro`
-   da Manutenção — o relatório aberto fica vinho, os outros em contorno */
-.pagenav .relatorios {
-  display: inline-flex;
-  align-self: center;
-  flex: none;
-  margin: 0 6px;
-  border: 1px solid var(--pbi-grid);
+.navmenu { position: relative; display: flex; }
+.navmenu > button svg { transition: transform 0.12s ease; opacity: 0.8; }
+.navmenu.aberto > button { color: var(--pbi-ink); background: var(--pbi-hover); }
+.navmenu.aberto > button svg { transform: rotate(180deg); }
+
+.navmenu-pop {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 0;
+  min-width: 200px;
+  padding: 4px;
+  display: grid;
+  gap: 1px;
+  background: var(--pbi-white);
+  border: 1px solid var(--pbi-borda);
   border-radius: 4px;
-  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(37, 36, 35, 0.14);
+  z-index: 60;
 }
-.pagenav .relatorios a {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 11px;
-  font-size: 11.5px;
-  font-weight: 600;
+.navmenu-pop a {
+  display: block;
+  padding: 7px 10px 7px 12px;
+  font-size: 12.5px;
   color: var(--pbi-ink);
   text-decoration: none;
   white-space: nowrap;
+  border-left: 2px solid transparent;
+  border-radius: 2px;
 }
-.pagenav .relatorios a + a { border-left: 1px solid var(--pbi-grid); }
-.pagenav .relatorios a:hover { background: var(--pbi-hover); color: var(--pbi-primary); }
-.pagenav .relatorios a.on { background: var(--pbi-primary); color: var(--pbi-white); }
-.pagenav .divisor {
-  flex: none;
-  align-self: center;
-  width: 1px;
-  height: 18px;
-  margin: 0 4px 0 2px;
-  background: var(--pbi-grid);
+.navmenu-pop a:hover,
+.navmenu-pop a:focus-visible { background: var(--pbi-hover); color: var(--pbi-primary); outline: none; }
+.navmenu-pop a.active {
+  color: var(--pbi-primary);
+  font-weight: 600;
+  border-left-color: var(--pbi-primary);
+  background: var(--pbi-hover);
 }
 
 /* ------------------------------------------------------------ layout */
